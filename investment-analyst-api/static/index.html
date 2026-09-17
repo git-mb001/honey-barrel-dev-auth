@@ -1,0 +1,2770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>HONEY BARREL Labs // Investment Analyst Terminal</title>
+  <link rel="icon" type="image/png" href="honey_barrel_logo_260717_oval.png" />
+  <link rel="shortcut icon" type="image/png" href="honey_barrel_logo_260717_oval.png" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg:       #07090c;
+      --bg-2:    #0d1117;
+      --bg-3:    #11161d;
+      --logo-bg: #07090c;
+      --border:  #1f2630;
+      --text:    #d7dde4;
+      --muted:   #6a7480;
+      --amber:   #ffb000;
+      --amber-2: #ffd57a;
+      --cyan:    #00bcd4;
+      --green:   #00ff7f;
+      --red:     #ff4d4d;
+      --yellow:  #ffd000;
+    }
+    html, body { background: var(--bg); color: var(--text); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 13px; }
+    .ticker  { color: var(--amber); font-weight: 700; letter-spacing: 0.5px; }
+    .accent  { color: var(--cyan); }
+    .muted   { color: var(--muted); }
+    .num     { font-variant-numeric: tabular-nums; }
+    .panel   { background: var(--bg-2); border: 1px solid var(--border); }
+    .panel-h { background: var(--bg-3); border-bottom: 1px solid var(--border); padding: 6px 12px; }
+    .pill    { display:inline-flex; align-items:center; gap:6px; padding:2px 8px; border:1px solid var(--border); border-radius:2px; font-size:11px; }
+    .dot     { width:7px; height:7px; border-radius:50%; display:inline-block; }
+    .dot.ok    { background: var(--green); box-shadow:0 0 6px var(--green); }
+    .dot.warn  { background: var(--yellow); box-shadow:0 0 6px var(--yellow); }
+    .dot.err   { background: var(--red);   box-shadow:0 0 6px var(--red); }
+    .dot.idle  { background: var(--muted); }
+    .action-buy   { color: var(--green);  border-color: var(--green); }
+    .action-sell  { color: var(--red);    border-color: var(--red); }
+    .action-hold  { color: var(--yellow); border-color: var(--yellow); }
+    .row-hover:hover  { background: #131a23; cursor: pointer; }
+    .row-active       { background: #15202b; border-left: 2px solid var(--amber); }
+    .scanline::before { content:""; position:absolute; inset:0; pointer-events:none;
+      background: linear-gradient(transparent 50%, rgba(255,255,255,0.012) 50%); background-size:100% 4px; }
+    .blink  { animation: blink 1s steps(2, start) infinite; }
+    @keyframes blink { to { visibility: hidden; } }
+    input, button, select { font-family: inherit; font-size: inherit; }
+    input[type="text"]    { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; outline: none; }
+    input[type="text"]:focus { border-color: var(--amber); }
+    button.btn { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 10px; cursor: pointer; }
+    button.btn:hover { border-color: var(--amber); color: var(--amber); }
+    button.btn:disabled { opacity: 0.65; cursor: not-allowed; }
+    button.btn-primary { border-color: var(--amber); color: var(--amber); }
+    button.btn-success { border-color: var(--green); color: var(--green); }
+    button.btn-success:hover { border-color: var(--green); color: var(--green); background: rgba(0,255,127,0.08); }
+    button.btn-danger { border-color: var(--red); color: var(--red); }
+    button.btn-danger:hover { border-color: var(--red); color: var(--red); }
+    table.tt { width:100%; border-collapse: collapse; }
+    table.tt th { text-align:left; padding: 6px 10px; font-weight:500; color: var(--muted); font-size:11px; text-transform:uppercase; letter-spacing: 1px; border-bottom: 1px solid var(--border); }
+    table.tt td { padding: 7px 10px; border-bottom: 1px solid #131820; }
+    .bar { height: 4px; background: var(--border); position: relative; overflow: hidden; }
+    .bar > span { display:block; height:100%; }
+    .bar.buy  > span { background: var(--green); }
+    .bar.hold > span { background: var(--yellow); }
+    .bar.sell > span { background: var(--red); }
+    ::selection { background: var(--amber); color: var(--bg); }
+    /* hide chart.js tooltip border */
+    canvas { background: transparent; }
+    .hb-logo-frame {
+      height: clamp(64px, calc(3.2vw + 34px), 84px);
+      width: clamp(64px, calc(3.2vw + 34px), 84px);
+      overflow: hidden;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 2px;
+      background: var(--logo-bg);
+    }
+    .hb-logo {
+      width: auto;
+      height: calc(100% - 20px);
+      object-fit: contain;
+      background: var(--logo-bg);
+      transform: scale(1.2830);
+      transform-origin: center;
+      filter: drop-shadow(0 0 6px rgba(255, 176, 0, 0.25));
+    }
+    .cash-hero {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 4px 7px;
+      border: 1px solid rgba(255, 176, 0, 0.45);
+      background: linear-gradient(90deg, rgba(255, 176, 0, 0.10), rgba(255, 176, 0, 0.03));
+      box-shadow: inset 0 0 0 1px rgba(255, 176, 0, 0.06);
+      min-width: 154px;
+    }
+    .cash-hero-main {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .cash-hero-subrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .cash-hero .label {
+      color: var(--amber-2);
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .cash-hero .value {
+      color: var(--amber);
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .strategy-badge {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 2px 6px;
+      background: var(--bg-2);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .strategy-badge.paper {
+      color: #ffd166;
+      border-color: #6b5a2f;
+    }
+    .strategy-badge.live {
+      color: #8fe3a4;
+      border-color: #2f6b43;
+    }
+    .sell-all-btn {
+      border: 1px solid #7f2a2a;
+      background: rgba(127, 42, 42, 0.16);
+      color: #ffb9b9;
+      padding: 2px 6px;
+      border-radius: 2px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .sell-all-btn:hover:not(:disabled) {
+      border-color: #ff4d4d;
+      color: #ffd0d0;
+      background: rgba(127, 42, 42, 0.28);
+    }
+    .sell-all-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .stop-cron-btn {
+      border: 1px solid #2d7e99;
+      background: rgba(23, 87, 104, 0.18);
+      color: #c9f9ff;
+      padding: 2px 6px;
+      border-radius: 2px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .stop-cron-btn:hover:not(:disabled) {
+      border-color: #75e8ff;
+      color: #ebfeff;
+      background: rgba(23, 87, 104, 0.3);
+    }
+    .stop-cron-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .cash-market {
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .cash-market-status {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .market-diode {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid #000;
+      background: #682929;
+      box-shadow: 0 0 8px rgba(255, 77, 77, 0.35);
+      flex-shrink: 0;
+    }
+    .market-diode.regime-pacific   { background: #1e6091; box-shadow: 0 0 8px rgba(30, 96, 145, 0.6); }
+    .market-diode.regime-asia      { background: #c77700; box-shadow: 0 0 8px rgba(199, 119, 0, 0.6); }
+    .market-diode.regime-europe    { background: #1a7f4b; box-shadow: 0 0 8px rgba(26, 127, 75, 0.6); }
+    .market-diode.regime-overlap   { background: #00ff7f; box-shadow: 0 0 12px rgba(0, 255, 127, 0.85); animation: diodePulse 1s ease-in-out infinite; }
+    .market-diode.regime-us        { background: #00c8ff; box-shadow: 0 0 10px rgba(0, 200, 255, 0.7); }
+    .market-diode.regime-afterhours{ background: #8855aa; box-shadow: 0 0 8px rgba(136, 85, 170, 0.6); }
+    .market-diode.regime-closed    { background: #682929; box-shadow: 0 0 8px rgba(255, 77, 77, 0.35); }
+    @keyframes diodePulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.75; }
+    }
+    .market-diode.open {
+      background: #00ff7f;
+      box-shadow: 0 0 10px rgba(0, 255, 127, 0.7);
+    }
+    .cash-market-pulse {
+      height: 3px;
+      width: 88px;
+      max-width: 100%;
+      border: 1px solid var(--border);
+      background: rgba(106, 116, 128, 0.25);
+      overflow: hidden;
+      position: relative;
+    }
+    .cash-market-pulse::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      transform: translateX(-105%);
+    }
+    .cash-market-pulse.open::before {
+      background: linear-gradient(90deg, rgba(0, 255, 127, 0) 0%, rgba(0, 255, 127, 0.95) 55%, rgba(0, 255, 127, 0) 100%);
+      animation: marketPulse 1.6s linear infinite;
+    }
+    .cash-market-pulse.regime-pacific::before   { background: linear-gradient(90deg, transparent, rgba(30,96,145,0.7), transparent); transform: none; }
+    .cash-market-pulse.regime-asia::before      { background: linear-gradient(90deg, transparent, rgba(199,119,0,0.7), transparent); transform: none; }
+    .cash-market-pulse.regime-europe::before    { background: linear-gradient(90deg, transparent, rgba(26,127,75,0.7), transparent); transform: none; }
+    .cash-market-pulse.regime-overlap::before   { background: linear-gradient(90deg, rgba(0,255,127,0) 0%, rgba(0,255,127,0.95) 55%, rgba(0,255,127,0) 100%); animation: marketPulse 1.2s linear infinite; }
+    .cash-market-pulse.regime-us::before        { background: linear-gradient(90deg, transparent, rgba(0,200,255,0.8), transparent); animation: marketPulse 1.6s linear infinite; }
+    .cash-market-pulse.regime-afterhours::before{ background: linear-gradient(90deg, transparent, rgba(136,85,170,0.6), transparent); transform: none; }
+    .cash-market-pulse.regime-closed::before    { background: linear-gradient(90deg, rgba(255, 77, 77, 0.05) 0%, rgba(255, 77, 77, 0.32) 55%, rgba(255, 77, 77, 0.05) 100%); transform: none; }
+    @keyframes marketPulse {
+      100% { transform: translateX(105%); }
+    }
+    .menu-panel {
+      height: 100%;
+      min-height: calc(100vh - 128px);
+      overflow-y: auto;
+    }
+    .menu-section {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px 8px;
+    }
+    .menu-section:first-of-type {
+      border-top: none;
+    }
+    .menu-section-title {
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .menu-link-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .menu-link {
+      color: var(--text);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: rgba(17, 22, 29, 0.45);
+      padding: 5px 8px;
+      font-size: 11px;
+      letter-spacing: 0.3px;
+      transition: all 120ms ease;
+      display: block;
+    }
+    .menu-link:hover {
+      color: var(--amber);
+      border-color: #3a4554;
+      background: #131a23;
+    }
+    .menu-link.menu-link-active {
+      color: var(--amber);
+      border-color: var(--amber);
+      background: rgba(255, 176, 0, 0.08);
+      box-shadow: inset 0 0 0 1px rgba(255, 176, 0, 0.16);
+    }
+    .menu-link.menu-link-highlight {
+      color: var(--yellow);
+      border-color: #5c4a1f;
+    }
+    .menu-link.menu-link-cyan {
+      color: var(--cyan);
+    }
+    @media (max-width: 1280px) {
+      .menu-panel {
+        min-height: 0;
+      }
+    }
+    @media (max-width: 1320px) {
+      .header-right-row [data-testid="health-api"] .muted,
+      .header-right-row [data-testid="auto-refresh-box"] .muted,
+      .header-right-row label[title] .muted,
+      .health-top-row > .muted {
+        display: none;
+      }
+    }
+    .workspace-frame-panel {
+      min-height: calc(100vh - 128px);
+    }
+    .workspace-frame-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-3);
+    }
+    .workspace-frame-title {
+      color: var(--amber);
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+    .workspace-frame {
+      width: 100%;
+      border: 0;
+      background: var(--bg);
+      min-height: calc(100vh - 190px);
+      flex: 1;
+    }
+    .ui-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--bg-2);
+    }
+    .ui-footer a {
+      color: var(--amber);
+      text-decoration: none;
+    }
+    .ui-footer a:hover {
+      text-decoration: underline;
+    }
+    .ui-footer a.ui-link {
+      color: var(--cyan);
+    }
+    .run-cycles-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      padding: 4px 8px;
+      min-height: 30px;
+      max-width: 420px;
+      overflow: hidden;
+    }
+    .run-cycles-pill .label {
+      color: var(--muted);
+      white-space: nowrap;
+      font-size: 11px;
+    }
+    .run-cycles-pill .links {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+      font-size: 11px;
+    }
+    .run-cycles-pill .links a {
+      color: var(--cyan);
+      text-decoration: none;
+    }
+    .run-cycles-pill .links a:hover {
+      color: var(--amber);
+      text-decoration: underline;
+    }
+    .nasdaq-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 9, 12, 0.78);
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .nasdaq-modal {
+      width: min(1080px, 96vw);
+      max-height: 92vh;
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .nasdaq-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-3);
+    }
+    .nasdaq-letters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .nasdaq-list {
+      overflow: auto;
+      max-height: 46vh;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .nasdaq-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-bottom: 1px solid #131820;
+      font-size: 12px;
+    }
+    .nasdaq-row:hover {
+      background: #131a23;
+    }
+    .nasdaq-csv {
+      width: 100%;
+      min-height: 80px;
+      resize: vertical;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px;
+      font-family: inherit;
+      font-size: 12px;
+    }
+    .nasdaq-status {
+      min-height: 18px;
+    }
+    .header-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 8px;
+      overflow: hidden;
+      max-width: 100%;
+      padding-bottom: 0;
+    }
+    .header-left-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: max-content;
+      flex: 0 0 auto;
+    }
+    .header-right-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1 1 auto;
+      justify-content: flex-end;
+    }
+    .header-status-stack {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0;
+      min-width: max-content;
+      margin-left: auto;
+    }
+    .health-top-row {
+      gap: 6px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .health-top-row .pill {
+      padding: 2px 6px;
+      font-size: 10px;
+    }
+    .header-bottom-row {
+      display: flex;
+      justify-content: flex-start;
+      margin-top: -4px;
+    }
+    .health-sub-row {
+      align-items: stretch;
+      flex-wrap: nowrap;
+      gap: 8px;
+      overflow: hidden;
+      max-width: 100%;
+      padding-bottom: 0;
+    }
+    .health-sub-row .pill,
+    .health-sub-row .run-cycles-pill {
+      min-height: 30px;
+      flex: 0 0 auto;
+    }
+    .health-sub-row .pill {
+      padding: 4px 8px;
+    }
+    #api-version {
+      font-family: "Courier New", "JetBrains Mono", "Fira Code", monospace;
+      font-size: 11px;
+      letter-spacing: 0.2px;
+      color: #97a0ab;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- ========================== HEALTH STRIP ========================== -->
+  <header class="panel" style="border-top:none; border-left:none; border-right:none;">
+    <div class="px-4 py-2">
+      <div class="header-top-row">
+        <div class="header-left-row">
+        <div class="flex items-center gap-3">
+          <a href="http://honeybarrel.org" target="_blank" rel="noopener noreferrer" aria-label="Honey-Barrel Homepage" data-testid="honey-barrel-logo-link">
+            <span class="hb-logo-frame">
+              <img
+                src="honey_barrel_logo_260717_oval.png"
+                alt="Honey Barrel Logo"
+                class="hb-logo"
+                data-testid="honey-barrel-logo"
+              />
+            </span>
+          </a>
+          <span class="ticker text-base">HONEY-BARREL no1</span>
+          <span class="muted">//</span>
+          <span class="accent">INVESTMENT ANALYST TERMINAL</span>
+        </div>
+        <div class="cash-hero" data-testid="cash-hero">
+          <div class="cash-hero-main">
+            <span class="label">ALPACA CASH</span>
+            <span class="value num" id="alpaca-cash-header" data-testid="alpaca-cash-header">—</span>
+          </div>
+          <div class="cash-hero-subrow">
+            <span id="alpaca-mode-badge" class="strategy-badge" data-testid="alpaca-mode-badge">MODE: --</span>
+            <button type="button" id="stop-cron-btn" class="stop-cron-btn" data-testid="stop-cron-btn">STOP CRON</button>
+            <button type="button" id="sell-all-btn" class="sell-all-btn" data-testid="sell-all-btn">SELL ALL</button>
+          </div>
+        </div>
+        <div class="cash-market" data-testid="cash-market">
+          <div class="cash-market-status">
+            <span class="market-diode" id="market-diode" data-testid="market-diode"></span>
+            <span id="market-hours-status" data-testid="market-hours-status">MARKET CLOSED</span>
+          </div>
+          <div class="cash-market-pulse closed" id="market-pulse" data-testid="market-pulse"></div>
+        </div>
+        <span class="muted"><span id="api-version" data-testid="api-version">v0.1.2 (BETA)</span></span>
+        </div>
+
+        <div class="header-status-stack">
+        <div class="header-right-row text-xs">
+          <div class="flex items-center health-top-row">
+          <span class="pill" data-testid="health-api">
+            <span class="dot idle" id="dot-api"></span> API <span class="muted">analyst</span>
+          </span>
+          <span class="pill" data-testid="health-status-pill">
+            <span class="dot idle" id="dot-health-status"></span>
+            <span class="muted">STATUS</span>
+            <span class="accent num" id="health-status">CHECKING…</span>
+          </span>
+          <span class="pill" data-testid="health-data">
+            <span class="dot idle" id="dot-data"></span> DATA <span id="data-source" class="muted">…</span>
+          </span>
+          <span class="pill" data-testid="health-model">
+            <span class="dot idle" id="dot-model"></span> MODEL <span id="model-algo" class="muted">…</span>
+          </span>
+
+          <span class="muted">|</span>
+          <label class="flex items-center gap-2 cursor-pointer border border-[color:var(--border)] px-2 py-1" data-testid="auto-refresh-box">
+            <input type="checkbox" id="auto-refresh" />
+            <span class="muted">AUTO-REFRESH</span>
+            <select id="refresh-interval" class="bg-transparent border border-[color:var(--border)] px-1 py-[2px]">
+              <option value="15000">15s</option>
+              <option value="30000">30s</option>
+              <option value="60000">60s</option>
+              <option value="300000" selected>5m</option>
+              <option value="900000">15m</option>
+              <option value="1800000">30m</option>
+              <option value="3600000">1h</option>
+            </select>
+          </label>
+
+          <label class="flex items-center gap-2 cursor-pointer" title="When ON, every auto-refresh tick retrains the model for every watchlist ticker. CPU heavy.">
+            <input type="checkbox" id="auto-retrain" data-testid="auto-retrain-toggle" />
+            <span class="muted">RETRAIN</span>
+          </label>
+        </div>
+        </div>
+        <div class="header-bottom-row">
+          <div class="flex items-center health-sub-row" data-testid="auto-refresh-subcontrols">
+            <span class="pill" data-testid="health-alpaca-mcp" title="Docker/container status: alpaca-mcp">
+              <span class="dot idle" id="dot-svc-alpaca"></span> ALPACA <span class="muted" id="svc-alpaca">…</span>
+            </span>
+            <span class="pill" data-testid="health-hermes" title="Docker/container status: hermes">
+              <span class="dot idle" id="dot-svc-hermes"></span> HERMES <span class="muted" id="svc-hermes">…</span>
+            </span>
+            <span class="pill" data-testid="health-ollama" title="Ollama runtime readiness">
+              <span class="dot idle" id="dot-svc-ollama"></span> OLLAMA <span class="muted" id="svc-ollama">…</span>
+            </span>
+            <div class="run-cycles-pill" id="run-cycles-pill" data-testid="run-cycles-pill" title="Latest stack cycles from run_*.log">
+              <span class="label">RUN LOGS:</span>
+              <span class="links" id="run-cycles-links" data-testid="run-cycles-links">loading…</span>
+            </div>
+        </div>
+      </div>
+      </div>
+    </div>
+    <div id="data-warning" class="hidden px-4 py-2 text-xs border-t" style="border-color: var(--border); color: var(--yellow); background: rgba(255,208,0,0.06);" data-testid="data-warning"></div>
+  </header>
+
+  <div id="nasdaq-modal-backdrop" class="nasdaq-modal-backdrop hidden" data-testid="nasdaq-modal-backdrop" aria-hidden="true">
+    <section class="nasdaq-modal" role="dialog" aria-modal="true" aria-labelledby="nasdaq-modal-title" data-testid="nasdaq-modal">
+      <div class="panel-h flex justify-between items-center">
+        <span id="nasdaq-modal-title" class="accent">NASDAQ SYMBOLS SELECTOR</span>
+        <button type="button" class="btn text-xs" id="nasdaq-close-btn" data-testid="nasdaq-close-btn">CLOSE</button>
+      </div>
+
+      <div class="nasdaq-toolbar">
+        <input type="text" id="nasdaq-search" placeholder="FILTER e.g. AAPL" class="w-52 uppercase" autocomplete="off" data-testid="nasdaq-search-input" />
+        <span class="muted text-xs">UNIVERSE:</span>
+        <div class="nasdaq-letters" id="nasdaq-universes" data-testid="nasdaq-universes"></div>
+        <span class="muted text-xs">LETTERS:</span>
+        <div class="nasdaq-letters" id="nasdaq-letters" data-testid="nasdaq-letters"></div>
+        <button type="button" class="btn text-xs" id="nasdaq-select-visible" data-testid="nasdaq-select-visible">SELECT VISIBLE</button>
+        <button type="button" class="btn text-xs" id="nasdaq-clear-selected" data-testid="nasdaq-clear-selected">CLEAR SELECTED</button>
+      </div>
+
+      <div class="nasdaq-toolbar border-t-0">
+        <span class="muted text-xs">PAGE:</span>
+        <button type="button" class="btn text-xs" id="nasdaq-prev-page" data-testid="nasdaq-prev-page">PREV</button>
+        <button type="button" class="btn text-xs" id="nasdaq-next-page" data-testid="nasdaq-next-page">NEXT</button>
+        <span class="muted text-xs num" id="nasdaq-page-meta" data-testid="nasdaq-page-meta">0/0</span>
+        <span class="muted text-xs">SELECTED:</span>
+        <span class="accent num" id="nasdaq-selected-count" data-testid="nasdaq-selected-count">0</span>
+      </div>
+
+      <div class="nasdaq-list" id="nasdaq-list" data-testid="nasdaq-list">
+        <div class="muted p-3 text-xs">open to load symbols...</div>
+      </div>
+
+      <div class="p-3 space-y-2">
+        <div class="muted text-xs">CSV (comma-separated):</div>
+        <textarea id="nasdaq-csv" class="nasdaq-csv" data-testid="nasdaq-csv"></textarea>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" class="btn text-xs" id="nasdaq-apply-csv" data-testid="nasdaq-apply-csv">APPLY CSV TO SELECTION</button>
+          <button type="button" class="btn text-xs" id="nasdaq-copy-csv" data-testid="nasdaq-copy-csv">COPY CSV</button>
+          <button type="button" class="btn text-xs" id="nasdaq-fill-add" data-testid="nasdaq-fill-add">USE FIRST IN ADD TICKER</button>
+          <button type="button" class="btn btn-primary text-xs" id="nasdaq-add-watchlist" data-testid="nasdaq-add-watchlist">ADD SELECTED TO WATCHLIST</button>
+          <button type="button" class="btn text-xs" id="nasdaq-replace-watchlist" data-testid="nasdaq-replace-watchlist">REPLACE WATCHLIST</button>
+        </div>
+        <div class="nasdaq-status muted text-xs" id="nasdaq-status" data-testid="nasdaq-status"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ========================== MAIN GRID ========================== -->
+  <main class="grid grid-cols-12 gap-3 p-3" style="min-height: calc(100vh - 44px);">
+
+    <!-- ---------- LEFT: MENU ---------- -->
+    <aside class="col-span-12 xl:col-span-2 panel flex flex-col menu-panel" data-testid="menu-panel">
+      <div class="panel-h flex justify-between items-center">
+        <span class="accent">[00]</span>
+        <span class="muted uppercase tracking-widest">Menu</span>
+        <span class="muted text-xs">NAV</span>
+      </div>
+
+      <div class="menu-section" data-testid="menu-subsection-main">
+        <div class="menu-section-title">MENU</div>
+        <div class="menu-link-list">
+          <a class="menu-link" href="/ui/portfolio.html" data-embed-src="/ui/portfolio.html" data-embed-title="PORTFOLIO" data-testid="menu-link-portfolio">PORTFOLIO</a>
+          <a class="menu-link" href="/ui/strategy.html" data-embed-src="/ui/strategy.html" data-embed-title="STRATEGY" data-testid="menu-link-strategy">STRATEGY</a>
+          <a class="menu-link menu-link-cyan" href="/live-watchlist" data-embed-src="/live-watchlist" data-embed-title="CURRENT ACTIVITY" data-testid="quick-link-live-watchlist">CURRENT ACTIVITY</a>
+        </div>
+      </div>
+
+      <div class="menu-section" data-testid="menu-subsection-tools">
+        <div class="menu-section-title">TOOLS</div>
+        <div class="menu-link-list" data-testid="quick-links-strip">
+          <a class="menu-link" href="/ui/" id="menu-link-market-outlook" data-testid="menu-link-market-outlook">MARKET OUTLOOK</a>
+          <a class="menu-link" href="#" id="quick-link-nasdaq-symbols" data-testid="quick-link-nasdaq-symbols">NASDAQ Symbols</a>
+          <a class="menu-link" href="/docs-browser" data-embed-src="/docs-browser" data-embed-title="DOCUMENTS" data-testid="quick-link-docs">DOCUMENTS</a>
+          <a class="menu-link" href="/ui/reports" data-embed-src="/ui/reports" data-embed-title="REPORTS" data-testid="quick-link-reports">REPORTS</a>
+          <a class="menu-link" href="https://app.alpaca.markets/account/login" target="_blank" rel="noopener noreferrer" data-testid="quick-link-alpaca-dashboard">ALPACA DASHBOARD</a>
+        </div>
+      </div>
+
+      <div class="menu-section" data-testid="menu-subsection-infra">
+        <div class="menu-section-title">INFRASTRUCTURE</div>
+        <div class="menu-link-list">
+          <a class="menu-link" href="/ui/settings.html" data-embed-src="/ui/settings.html" data-embed-title="SETTINGS" data-testid="menu-link-settings">SETTINGS</a>
+          <a class="menu-link" href="/ui/docker-status.html" data-embed-src="/ui/docker-status.html" data-embed-title="DOCKER STATUS" data-testid="quick-link-docker-status">DOCKER STATUS</a>
+          <a class="menu-link" href="/reports/crontabs" data-embed-src="/reports/crontabs" data-embed-title="CRONTABS" data-testid="quick-link-crontabs">CRONTABS</a>
+          <a class="menu-link" href="/ui/prompt-engineering.html" data-embed-src="/ui/prompt-engineering.html" data-embed-title="PROMPT ENGINEERING / RUNNER SETUP" data-testid="quick-link-prompt-eng">PROMPT Engineering / RUNNER setup</a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ---------- EMBEDDED WORKSPACE FRAME ---------- -->
+    <section class="hidden col-span-12 xl:col-span-10 panel flex flex-col workspace-frame-panel" id="ui-workspace-panel" data-testid="ui-workspace-panel">
+      <iframe class="workspace-frame" id="ui-workspace-iframe" title="UI Workspace Frame" data-testid="ui-workspace-iframe" src="about:blank"></iframe>
+    </section>
+
+    <!-- ---------- LEFT: WATCHLIST ---------- -->
+    <section class="col-span-12 xl:col-span-3 panel flex flex-col relative scanline" data-testid="watchlist-panel">
+      <div class="panel-h flex justify-between items-center">
+        <span class="accent">[01]</span>
+        <span class="muted uppercase tracking-widest">Watchlist</span>
+        <span class="muted text-xs" id="watchlist-count" data-testid="watchlist-count">0 SYM</span>
+      </div>
+
+      <div id="training-banner" class="hidden px-3 py-1 text-xs border-b items-center gap-2"
+           style="border-color: var(--border); background: var(--bg-3); color: var(--amber);"
+           data-testid="training-banner">
+        <span class="blink">●</span>
+        <span>RETRAINING</span>
+        <span class="num" id="training-progress" data-testid="training-progress">0/0</span>
+        <span class="muted">— this may take up to ~30s per ticker</span>
+      </div>
+
+      <form id="add-form" class="flex gap-2 p-3 border-b" style="border-color: var(--border);">
+        <input type="text" id="add-ticker" placeholder="ADD TICKER e.g. AAPL"
+               class="flex-1 uppercase" maxlength="10"
+               data-testid="add-ticker-input" autocomplete="off" />
+        <button type="submit" class="btn btn-primary" data-testid="add-ticker-button">+ADD</button>
+      </form>
+      <div class="flex items-center justify-between px-3 py-2 border-b" style="border-color: var(--border);">
+        <span class="muted text-xs">SELECTED: <span class="num" id="watchlist-selected-count" data-testid="watchlist-selected-count">0</span></span>
+        <button type="button" class="btn btn-danger" id="watchlist-del-btn" data-testid="watchlist-del-button" disabled>-DEL</button>
+      </div>
+
+      <div class="overflow-y-auto flex-1" data-testid="watchlist-rows-wrapper">
+        <table class="tt" id="watchlist-table">
+          <thead>
+            <tr>
+              <th class="w-10 text-center">
+                <input type="checkbox" id="watchlist-check-all" data-testid="watchlist-check-all" aria-label="select all watchlist" />
+              </th>
+              <th class="w-20">TICKER</th>
+              <th class="w-16">ACTION</th>
+              <th class="w-20 text-right">CONF</th>
+              <th class="w-24 text-right">PRICE</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="watchlist-tbody" data-testid="watchlist-tbody">
+            <tr><td colspan="6" class="muted p-4 text-center">loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="panel-h border-t flex justify-between text-xs" style="border-color: var(--border);">
+        <span class="muted">Σ <span class="accent num" id="agg-buy" data-testid="agg-buy">0</span> BUY · <span class="num" id="agg-hold" data-testid="agg-hold">0</span> HOLD · <span class="num text-[color:var(--red)]" id="agg-sell" data-testid="agg-sell">0</span> SELL</span>
+        <div class="flex items-center gap-2">
+          <button class="btn text-xs" id="analyze-selected-btn" data-testid="analyze-selected-button" disabled>⟳ ANALIZE-SELECTED</button>
+          <button class="btn text-xs" id="analyze-all-btn" data-testid="analyze-all-button">⟳ ANALYZE-ALL</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------- RIGHT: DETAIL ---------- -->
+    <section class="col-span-12 xl:col-span-7 flex flex-col gap-3" data-testid="detail-panel">
+
+      <!-- title strip + prediction -->
+      <div class="panel relative scanline" data-testid="prediction-panel">
+        <div class="panel-h flex justify-between items-center">
+          <span class="accent">[02]</span>
+          <span class="muted uppercase tracking-widest">Prediction</span>
+          <div class="flex items-center gap-4 text-xs">
+            <span class="muted">CHECK:</span>
+            <span class="accent num" id="prediction-check-time" data-testid="prediction-check-time">--:--:--</span>
+            <span class="muted">|</span>
+            <span class="muted text-xs" id="prediction-meta">—</span>
+          </div>
+        </div>
+
+        <div class="p-4 grid grid-cols-12 gap-4">
+
+          <div class="col-span-5">
+            <div class="muted text-xs">SYMBOL</div>
+            <div class="ticker text-5xl tracking-wider" id="sel-ticker" data-testid="selected-ticker">—</div>
+            <div class="mt-3 muted text-xs">LATEST</div>
+            <div class="num text-2xl" id="sel-price" data-testid="selected-price">—</div>
+            <div class="muted text-xs mt-1" id="sel-change" data-testid="selected-change">—</div>
+          </div>
+
+          <div class="col-span-7 flex flex-col justify-between">
+            <div>
+              <div class="muted text-xs">ML RECOMMENDATION</div>
+              <div class="flex items-baseline gap-4 mt-1">
+                <span id="sel-action" data-testid="selected-action"
+                  class="pill text-2xl px-3 py-1" style="font-weight:700;">—</span>
+                <span class="muted text-xs">CONFIDENCE</span>
+                <span class="num text-xl" id="sel-confidence" data-testid="selected-confidence">—</span>
+              </div>
+            </div>
+
+            <div class="mt-4 space-y-1">
+              <div class="flex items-center gap-3"><span class="muted w-10 text-xs">BUY</span>  <div class="bar buy  flex-1"><span id="prob-buy" style="width:0%"></span></div>  <span class="num w-12 text-right text-xs" id="prob-buy-txt"  data-testid="prob-buy">0%</span></div>
+              <div class="flex items-center gap-3"><span class="muted w-10 text-xs">HOLD</span> <div class="bar hold flex-1"><span id="prob-hold" style="width:0%"></span></div> <span class="num w-12 text-right text-xs" id="prob-hold-txt" data-testid="prob-hold">0%</span></div>
+              <div class="flex items-center gap-3"><span class="muted w-10 text-xs">SELL</span> <div class="bar sell flex-1"><span id="prob-sell" style="width:0%"></span></div> <span class="num w-12 text-right text-xs" id="prob-sell-txt" data-testid="prob-sell">0%</span></div>
+            </div>
+
+            <div class="mt-4 flex flex-wrap gap-2">
+              <label class="flex items-center gap-2 border border-[color:var(--border)] px-2 py-1" data-testid="order-qty-control">
+                <span class="muted text-xs">QTY</span>
+                <button type="button" class="btn text-xs px-2 py-1" id="order-qty-dec" data-testid="order-qty-dec" title="Decrease qty" disabled>−</button>
+                <input type="text" id="order-qty" value="1" inputmode="decimal" class="w-20" data-testid="order-qty-input" />
+                <button type="button" class="btn text-xs px-2 py-1" id="order-qty-inc" data-testid="order-qty-inc" title="Increase qty" disabled>+</button>
+                <button type="button" class="btn text-xs px-2 py-1" id="order-qty-max" data-testid="order-qty-max" title="Set max allowed qty" disabled>MAX</button>
+              </label>
+              <button class="btn btn-success" id="buy-btn" data-testid="buy-button" disabled>● BUY</button>
+              <span class="hidden text-xs px-2 py-1 border border-[color:var(--red)] text-[color:var(--red)]" id="buy-disabled-reason" data-testid="buy-disabled-reason">BUY BLOCKED</span>
+              <button class="btn btn-danger" id="sell-btn" data-testid="sell-button" disabled>● SELL</button>
+              <span class="hidden text-xs px-2 py-1 border border-[color:var(--red)] text-[color:var(--red)]" id="sell-disabled-reason" data-testid="sell-disabled-reason">SELL BLOCKED</span>
+              <button class="btn btn-primary" id="reanalyze-btn" data-testid="reanalyze-button" disabled>⟳ RE-ANALYZE (force retrain)</button>
+              <button class="btn btn-danger"  id="remove-btn"    data-testid="remove-button"    disabled>− REMOVE FROM WATCHLIST</button>
+            </div>
+            <div class="mt-2 muted text-xs" id="trading-meta" data-testid="trading-meta">select a ticker to enable trading</div>
+            <div class="mt-1 muted text-xs" id="position-meta" data-testid="position-meta">position: —</div>
+            <div class="mt-3 border border-[color:var(--border)] p-3 text-xs space-y-2" data-testid="trading-limits-menu">
+              <div class="flex items-center justify-between">
+                <span class="accent uppercase tracking-widest">Trading Limits</span>
+                <span class="num" id="limit-current" data-testid="limit-current">$200.00</span>
+              </div>
+              <div class="hidden border border-[color:var(--red)] bg-[rgba(255,59,59,0.08)] px-3 py-2 text-[color:var(--red)]" id="limit-block-banner" data-testid="limit-block-banner">
+                BUY BLOCKED: Trading Limits exhausted. Wait for the daily BUY budget to reset before buying again.
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="muted">ALPACA CASH</span>
+                <span class="num" id="alpaca-cash" data-testid="alpaca-cash">—</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="text" id="limit-input" value="200" inputmode="decimal" placeholder="Max notional USD"
+                       class="w-32" data-testid="limit-input" />
+                <button class="btn text-xs" id="limit-save-btn" data-testid="limit-save-button">SAVE + RESTART</button>
+              </div>
+              <div class="muted text-xs" id="limit-meta" data-testid="limit-meta">Persist to .env and restart alpaca-mcp with one click.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- chart + fundamentals -->
+      <div class="grid grid-cols-12 gap-3 flex-1">
+        <div class="col-span-8 panel relative" data-testid="chart-panel">
+          <div class="panel-h flex justify-between items-center">
+            <span class="accent">[03]</span>
+            <span class="muted uppercase tracking-widest">Price Series (90D)</span>
+            <span class="muted text-xs" id="chart-meta">—</span>
+          </div>
+          <div class="p-3" style="height: 320px;">
+            <canvas id="price-chart"></canvas>
+          </div>
+        </div>
+
+        <div class="col-span-4 panel relative" data-testid="fundamentals-panel">
+          <div class="panel-h flex justify-between items-center">
+            <span class="accent">[04]</span>
+            <span class="muted uppercase tracking-widest">Fundamentals</span>
+          </div>
+          <div class="p-3 space-y-2 text-sm" id="fund-list">
+            <div class="muted text-xs">select a ticker…</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ui-footer" data-testid="ui-main-footer">
+    <span>(c) 2026 <a href="https://honeybarrel.org" target="_blank" rel="noopener noreferrer">HONEY-BARREL Labs</a>  *  <a class="ui-link" href="/ui/">UI DASHBOARD</a></span>
+  </footer>
+
+  <!-- ========================== APP ========================== -->
+  <script>
+  (() => {
+    'use strict';
+
+    const RETRAIN_CYCLES_STORAGE_KEY = 'nibbles_retrain_cycles';
+
+    const API = '';                // same-origin
+    const fmt = {
+      num: (v, d=2) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }),
+      pct: (v) => v == null || isNaN(v) ? '—' : (Number(v) * 100).toFixed(1) + '%',
+      money: (v) => v == null || isNaN(v) ? '—' : '$' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      time: (d=new Date()) => d.toTimeString().slice(0,8),
+      compact: (v) => {
+        if (v == null || isNaN(v)) return '—';
+        v = Number(v);
+        if (Math.abs(v) >= 1e12) return (v/1e12).toFixed(2) + 'T';
+        if (Math.abs(v) >= 1e9)  return (v/1e9 ).toFixed(2) + 'B';
+        if (Math.abs(v) >= 1e6)  return (v/1e6 ).toFixed(2) + 'M';
+        if (Math.abs(v) >= 1e3)  return (v/1e3 ).toFixed(2) + 'K';
+        return v.toFixed(2);
+      },
+    };
+
+    const MANUAL_ANALYZE_COOLDOWN_MS = 30000;
+
+    const state = {
+      selected: null,
+      watchlist: [],
+      checkedWatchlist: new Set(),
+      analyses: {},        // ticker -> {action, confidence, price}
+      tradingGuardrails: null,
+      tradingOrderQty: { buy: 1, sell: 1 },
+      retrainCycles: 0,
+      nasdaqSelected: new Set(),
+      nasdaqCurrentSymbols: [],
+      nasdaqKnownSymbols: new Set(),
+      nasdaqUniverse: 'all',
+      nasdaqAvailableUniverses: ['all', 'midcap', 'smallcap'],
+      nasdaqQuery: '',
+      nasdaqPrefix: '',
+      nasdaqOffset: 0,
+      nasdaqLimit: 200,
+      nasdaqTotal: 0,
+      chart: null,
+      timer: null,
+      healthRetryTimer: null,
+      marketHoursTimer: null,
+      analyzing: false,    // overlap guard for auto-refresh cycles
+      lastManualAnalyzeAt: 0,
+    };
+
+    function getErrMsg(payload) {
+      if (!payload) return 'unknown';
+      if (typeof payload.error === 'string' && payload.error.trim()) return payload.error;
+      if (typeof payload.detail === 'string' && payload.detail.trim()) return payload.detail;
+      if (payload.detail && typeof payload.detail.error === 'string' && payload.detail.error.trim()) return payload.detail.error;
+      return 'unknown';
+    }
+
+    function renderAlpacaModeBadge(modeRaw) {
+      const badge = document.getElementById('alpaca-mode-badge');
+      if (!badge) return;
+      const mode = String(modeRaw || '').toLowerCase();
+      badge.classList.remove('paper', 'live');
+      if (mode === 'paper') {
+        badge.classList.add('paper');
+        badge.textContent = 'MODE: PAPER';
+        return;
+      }
+      if (mode === 'live') {
+        badge.classList.add('live');
+        badge.textContent = 'MODE: LIVE';
+        return;
+      }
+      badge.textContent = 'MODE: --';
+    }
+
+    function loadRetrainCycles() {
+      try {
+        const raw = localStorage.getItem(RETRAIN_CYCLES_STORAGE_KEY);
+        const val = Number(raw);
+        state.retrainCycles = Number.isFinite(val) && val >= 0 ? Math.floor(val) : 0;
+      } catch (e) {
+        state.retrainCycles = 0;
+      }
+    }
+
+    function saveRetrainCycles() {
+      try {
+        localStorage.setItem(RETRAIN_CYCLES_STORAGE_KEY, String(state.retrainCycles));
+      } catch (e) {
+        // Ignore storage errors in private/incognito or restricted contexts.
+      }
+    }
+
+    function renderRetrainCycles() {
+      const el = document.getElementById('retrain-cycles');
+      if (el) el.textContent = String(state.retrainCycles);
+    }
+
+    function incrementRetrainCycles() {
+      state.retrainCycles += 1;
+      saveRetrainCycles();
+      renderRetrainCycles();
+    }
+
+    function setLastUpdateNow() {
+      const el = document.getElementById('last-update');
+      if (el) el.textContent = fmt.time();
+    }
+
+    function resetRetrainCycles() {
+      state.retrainCycles = 0;
+      saveRetrainCycles();
+      renderRetrainCycles();
+    }
+
+    async function refreshRunCycleLinks() {
+      const linksEl = document.getElementById('run-cycles-links');
+      if (!linksEl) return;
+
+      try {
+        const r = await fetch(`${API}/api/stack/run-cycles?limit=8`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!r.ok || !j || j.success !== true || !Array.isArray(j.runs)) {
+          linksEl.textContent = 'unavailable';
+          return;
+        }
+
+        linksEl.textContent = '';
+        if (!j.runs.length) {
+          linksEl.textContent = 'none';
+          return;
+        }
+
+        j.runs.forEach((run, idx) => {
+          const name = (run && run.name) ? String(run.name) : 'run_?.log';
+          const cycle = Number.isFinite(Number(run && run.cycle)) ? String(Number(run.cycle)) : name;
+          const href = (run && run.href) ? String(run.href) : '#';
+
+          const a = document.createElement('a');
+          a.href = href;
+          a.textContent = cycle;
+          a.title = name;
+          linksEl.appendChild(a);
+
+          if (idx < j.runs.length - 1) {
+            linksEl.appendChild(document.createTextNode(', '));
+          }
+        });
+      } catch (e) {
+        linksEl.textContent = 'unavailable';
+      }
+    }
+
+    function setServicePill(serviceKey, kind, text) {
+      const dotId = {
+        alpaca_mcp: 'dot-svc-alpaca',
+        hermes: 'dot-svc-hermes',
+        ollama: 'dot-svc-ollama',
+      }[serviceKey];
+      const textId = {
+        alpaca_mcp: 'svc-alpaca',
+        hermes: 'svc-hermes',
+        ollama: 'svc-ollama',
+      }[serviceKey];
+      if (dotId) setDot(dotId, kind);
+      const el = textId ? document.getElementById(textId) : null;
+      if (el) el.textContent = text;
+    }
+
+    async function pollOllamaReady() {
+      try {
+        const r = await fetch(`${API}/api/stack/ollama-curl`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!r.ok || !j || j.success !== true) {
+          setServicePill('ollama', 'warn', 'unavail');
+          return;
+        }
+        if (j.ok === true) {
+          setServicePill('ollama', 'ok', 'ready');
+          return;
+        }
+        setServicePill('ollama', 'warn', 'down');
+      } catch (e) {
+        setServicePill('ollama', 'warn', 'unavail');
+      }
+    }
+
+    function normalizeServiceState(item) {
+      if (!item || typeof item !== 'object') {
+        return { kind: 'warn', label: 'unknown' };
+      }
+
+      const status = String(item.status || 'unknown').toLowerCase();
+      const health = item.health ? String(item.health).toLowerCase() : null;
+      const running = item.running === true;
+      const ok = item.ok === true;
+
+      if (ok) {
+        if (health === 'healthy') return { kind: 'ok', label: 'healthy' };
+        return { kind: 'ok', label: running ? 'running' : 'ok' };
+      }
+      if (status === 'missing') return { kind: 'err', label: 'missing' };
+      if (status === 'docker_socket_unavailable') return { kind: 'warn', label: 'no-socket' };
+      if (running) return { kind: 'warn', label: health || 'running' };
+      if (status === 'exited' || status === 'dead' || status === 'error') return { kind: 'err', label: status };
+      return { kind: 'warn', label: status || 'unknown' };
+    }
+
+    async function pollStackServicesHealth() {
+      try {
+        const r = await fetch(`${API}/api/stack/services-health`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!r.ok || !j || j.success !== true || !j.services) {
+          setServicePill('alpaca_mcp', 'warn', 'unavail');
+          setServicePill('hermes', 'warn', 'unavail');
+          return;
+        }
+
+        const alpacaState = normalizeServiceState(j.services.alpaca_mcp);
+        const hermesState = normalizeServiceState(j.services.hermes);
+
+        setServicePill('alpaca_mcp', alpacaState.kind, alpacaState.label);
+        setServicePill('hermes', hermesState.kind, hermesState.label);
+      } catch (e) {
+        setServicePill('alpaca_mcp', 'warn', 'unavail');
+        setServicePill('hermes', 'warn', 'unavail');
+      }
+    }
+
+    function floorQty(qty, decimals = 4) {
+      const factor = 10 ** decimals;
+      return Math.floor(Number(qty || 0) * factor) / factor;
+    }
+
+    function formatQty(qty) {
+      if (qty == null || isNaN(qty)) return '—';
+      return Number(qty).toFixed(4).replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+    }
+
+    async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 60000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        const payload = await response.json();
+        return { ok: response.ok, payload };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function getManualOrderQty() {
+      const qtyEl = document.getElementById('order-qty');
+      if (!qtyEl) return NaN;
+      return Number((qtyEl.value || '').trim());
+    }
+
+    function setManualOrderQty(qty) {
+      const qtyEl = document.getElementById('order-qty');
+      if (!qtyEl || qty == null || isNaN(qty)) return;
+      qtyEl.value = formatQty(qty);
+    }
+
+    function getSafeMaxQty() {
+      const buyMax = Number(state.tradingOrderQty.buy || 0);
+      const sellMax = Number(state.tradingOrderQty.sell || 0);
+      if (buyMax > 0 && sellMax > 0) return Math.min(buyMax, sellMax);
+      if (buyMax > 0) return buyMax;
+      if (sellMax > 0) return sellMax;
+      return 0;
+    }
+
+    function getQtyStep(currentQty) {
+      return Number(currentQty) >= 1 ? 1 : 0.01;
+    }
+
+    function adjustManualQty(direction) {
+      const current = getManualOrderQty();
+      const base = Number.isFinite(current) && current > 0 ? current : 1;
+      const step = getQtyStep(base);
+      const safeMax = getSafeMaxQty();
+      let next = direction > 0 ? base + step : Math.max(step, base - step);
+      next = floorQty(next, 4);
+      if (safeMax > 0) next = Math.min(next, safeMax);
+      setManualOrderQty(next);
+    }
+
+    function setMaxManualQty() {
+      const safeMax = getSafeMaxQty();
+      if (safeMax > 0) setManualOrderQty(safeMax);
+    }
+
+    function getMarketHoursState(now = new Date()) {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Warsaw',
+        weekday: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(now);
+
+      const weekday = parts.find((p) => p.type === 'weekday')?.value || '';
+      const hour = Number(parts.find((p) => p.type === 'hour')?.value);
+      const minute = Number(parts.find((p) => p.type === 'minute')?.value);
+      const m = (Number.isFinite(hour) ? hour : 0) * 60 + (Number.isFinite(minute) ? minute : 0);
+      const isWeekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].includes(weekday);
+      const isOpen = isWeekday && m >= 15 * 60 && m < 21 * 60;
+
+      // Market regime windows (CEST = UTC+2, CEST offsets shown):
+      // Pacific    00:00–02:00   (UTC 22:00–00:00 prev day)
+      // Asia       02:00–09:00   (UTC 00:00–07:00)
+      // Europe     09:00–15:30   (UTC 07:00–13:30)
+      // Overlap    15:30–17:30   (UTC 13:30–15:30) ← Europe + US HIGH ACTIVITY
+      // US         17:30–22:00   (UTC 15:30–20:00)
+      // After-hrs  22:00–00:00   (UTC 20:00–22:00)
+      let regime, label, isHighActivity = false;
+      if (!isWeekday) {
+        regime = 'closed'; label = 'WEEKEND';
+      } else if (m < 2 * 60) {
+        regime = 'pacific'; label = 'PACIFIC  00–02';
+      } else if (m < 9 * 60) {
+        regime = 'asia'; label = 'ASIA  02–09';
+      } else if (m < 15 * 60 + 30) {
+        regime = 'europe'; label = 'EUROPE  09–15:30';
+      } else if (m < 17 * 60 + 30) {
+        regime = 'overlap'; label = '⚡ EUROPE + US  15:30–17:30'; isHighActivity = true;
+      } else if (m < 22 * 60) {
+        regime = 'us'; label = 'US  17:30–22:00';
+      } else {
+        regime = 'afterhours'; label = 'US AFTER-HOURS  22–00';
+      }
+
+      return { isOpen, regime, label, isHighActivity };
+    }
+
+    function renderMarketHoursIndicator() {
+      const diodeEl = document.getElementById('market-diode');
+      const statusEl = document.getElementById('market-hours-status');
+      const pulseEl = document.getElementById('market-pulse');
+      if (!diodeEl || !statusEl || !pulseEl) return;
+
+      const { isOpen, regime, label } = getMarketHoursState();
+
+      // Remove all regime classes then apply current one
+      const regimes = ['open', 'closed', 'regime-pacific', 'regime-asia', 'regime-europe', 'regime-overlap', 'regime-us', 'regime-afterhours', 'regime-closed'];
+      diodeEl.classList.remove(...regimes);
+      pulseEl.classList.remove(...regimes);
+      diodeEl.classList.add(`regime-${regime}`);
+      pulseEl.classList.add(`regime-${regime}`);
+
+      statusEl.textContent = label;
+    }
+
+    function startMarketHoursTicker() {
+      if (state.marketHoursTimer) clearInterval(state.marketHoursTimer);
+      renderMarketHoursIndicator();
+      state.marketHoursTimer = setInterval(renderMarketHoursIndicator, 30000);
+    }
+
+    function renderTradingLimitMenu() {
+      const currentEl = document.getElementById('limit-current');
+      const inputEl = document.getElementById('limit-input');
+      const metaEl = document.getElementById('limit-meta');
+      const bannerEl = document.getElementById('limit-block-banner');
+      const cashEl = document.getElementById('alpaca-cash');
+      const cashHeaderEl = document.getElementById('alpaca-cash-header');
+      const guardrails = state.tradingGuardrails;
+      if (!currentEl || !inputEl || !metaEl || !bannerEl) return;
+
+      const accountCash = Number(guardrails && guardrails.account_cash);
+      const accountCurrency = String((guardrails && guardrails.account_currency) || 'USD').toUpperCase();
+      const cashText = Number.isFinite(accountCash)
+        ? (accountCurrency === 'USD' ? fmt.money(accountCash) : `${fmt.money(accountCash)} ${accountCurrency}`)
+        : '—';
+
+      if (cashEl) cashEl.textContent = cashText;
+      if (cashHeaderEl) cashHeaderEl.textContent = cashText;
+      renderAlpacaModeBadge(guardrails && guardrails.mode);
+
+      if (!guardrails || !Number.isFinite(Number(guardrails.max_notional_usd))) {
+        currentEl.textContent = '—';
+        metaEl.textContent = 'Runtime only — trading limits unavailable right now.';
+        bannerEl.classList.add('hidden');
+        return;
+      }
+
+      const remainingBuyNotional = Number(guardrails.remaining_buy_notional_usd);
+      currentEl.textContent = fmt.money(guardrails.max_notional_usd);
+      inputEl.value = String(guardrails.max_notional_usd);
+      metaEl.textContent = `${Number.isFinite(remainingBuyNotional) ? `Remaining BUY ${fmt.money(Math.max(0, remainingBuyNotional))} · ` : ''}${guardrails.persist_supported
+        ? 'Persist to .env and restart alpaca-mcp with one click.'
+        : 'Runtime update only — persistent mode unavailable in this deployment.'}`;
+      if (Number.isFinite(remainingBuyNotional) && remainingBuyNotional <= 0) {
+        bannerEl.classList.remove('hidden');
+      } else {
+        bannerEl.classList.add('hidden');
+      }
+    }
+
+    async function fetchTradingGuardrails(ticker = null) {
+      try {
+        const suffix = ticker ? `?ticker=${encodeURIComponent(ticker)}` : '';
+        const r = await fetch(`${API}/api/trading/guardrails${suffix}`, { cache: 'no-store' });
+        const j = await r.json();
+        state.tradingGuardrails = r.ok && j && j.success ? j : null;
+      } catch (e) {
+        state.tradingGuardrails = null;
+      }
+      renderTradingLimitMenu();
+      updateTradingButtons();
+    }
+
+    async function stopCronJobsForMe() {
+      const btn = document.getElementById('stop-cron-btn');
+      const user = 'me';
+      if (!confirm(`Stop all active watchlist cron jobs for user ${user}?\n\nThis comments out the cron entries in the system crontab so no report generator jobs keep running.`)) return;
+
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch(`${API}/api/crontabs/disable-user`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user }),
+        });
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload || payload.success !== true) {
+          const detail = payload && (payload.detail || payload.error) ? JSON.stringify(payload.detail || payload.error) : `HTTP ${resp.status}`;
+          alert(`STOP CRON failed: ${detail}`);
+          return;
+        }
+        alert(payload.message || `Stopped cron jobs for ${user}.`);
+      } catch (err) {
+        alert(`STOP CRON error: ${String(err)}`);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function sellAllPositions() {
+      const btn = document.getElementById('sell-all-btn');
+      const mode = String((state.tradingGuardrails && state.tradingGuardrails.mode) || '').toUpperCase() || '--';
+      if (!confirm(`Are you sure you want to SELL ALL open positions?\n\nCurrent Alpaca mode: ${mode}`)) return;
+      if (!confirm('This will attempt to close every open Alpaca position now. Continue?')) return;
+
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch(`${API}/api/trading/sell-all`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirm: true }),
+        });
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload || payload.success !== true) {
+          const detail = payload && (payload.detail || payload.error) ? JSON.stringify(payload.detail || payload.error) : `HTTP ${resp.status}`;
+          alert(`SELL ALL failed: ${detail}`);
+          return;
+        }
+        alert(`SELL ALL finished. Closed: ${Number(payload.closed_count || 0)}. Skipped: ${Number(payload.skipped_count || 0)}.`);
+        await fetchTradingGuardrails(state.selected);
+      } catch (err) {
+        alert(`SELL ALL error: ${String(err)}`);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function saveTradingLimit() {
+      const inputEl = document.getElementById('limit-input');
+      const metaEl = document.getElementById('limit-meta');
+      const saveBtn = document.getElementById('limit-save-btn');
+      if (!inputEl || !metaEl || !saveBtn) return;
+
+      const maxNotional = Number(inputEl.value);
+      if (!Number.isFinite(maxNotional) || maxNotional <= 0) {
+        metaEl.textContent = 'Enter a positive USD limit.';
+        return;
+      }
+
+      saveBtn.disabled = true;
+      const prevText = saveBtn.textContent;
+      saveBtn.textContent = 'SAVING…';
+      try {
+        const r = await fetch(`${API}/api/trading/guardrails/persist`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ max_notional_usd: maxNotional })
+        });
+        const j = await r.json();
+        if (!r.ok || !j.success) {
+          metaEl.textContent = j.detail && typeof j.detail === 'string'
+            ? j.detail
+            : 'Limit update failed.';
+          return;
+        }
+
+        metaEl.textContent = `Saved ${fmt.money(j.max_notional_usd)} to .env and restarted alpaca-mcp.`;
+        await fetchTradingGuardrails(state.selected);
+      } catch (e) {
+        metaEl.textContent = `Limit update failed: ${String(e)}`;
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = prevText;
+      }
+    }
+
+    function updateTradingButtons(latestPrice = null) {
+      const buyBtn = document.getElementById('buy-btn');
+      const sellBtn = document.getElementById('sell-btn');
+      const buyReasonEl = document.getElementById('buy-disabled-reason');
+      const sellReasonEl = document.getElementById('sell-disabled-reason');
+      const qtyEl = document.getElementById('order-qty');
+      const decBtn = document.getElementById('order-qty-dec');
+      const incBtn = document.getElementById('order-qty-inc');
+      const maxBtn = document.getElementById('order-qty-max');
+      const metaEl = document.getElementById('trading-meta');
+      const positionEl = document.getElementById('position-meta');
+      if (!buyBtn || !sellBtn || !buyReasonEl || !sellReasonEl || !metaEl || !positionEl || !qtyEl || !decBtn || !incBtn || !maxBtn) return;
+
+      const setBuyReason = (message = '') => {
+        if (!message) {
+          buyReasonEl.textContent = 'BUY BLOCKED';
+          buyReasonEl.classList.add('hidden');
+          return;
+        }
+        buyReasonEl.textContent = message;
+        buyReasonEl.classList.remove('hidden');
+      };
+
+      const setSellReason = (message = '') => {
+        if (!message) {
+          sellReasonEl.textContent = 'SELL BLOCKED';
+          sellReasonEl.classList.add('hidden');
+          return;
+        }
+        sellReasonEl.textContent = message;
+        sellReasonEl.classList.remove('hidden');
+      };
+
+      const guardrails = state.tradingGuardrails;
+      const maxNotional = Number(guardrails && guardrails.max_notional_usd);
+      const hasLimit = Number.isFinite(maxNotional) && maxNotional > 0;
+      const selectedPrice = latestPrice != null
+        ? Number(latestPrice)
+        : Number((state.selected && state.analyses[state.selected] && state.analyses[state.selected].price) || NaN);
+      const quoteMatchesTicker = !!(guardrails && state.selected && guardrails.ticker === state.selected);
+      const buyQtyFromQuote = Number(guardrails && guardrails.buy_max_qty);
+      const sellQtyFromQuote = Number(guardrails && guardrails.sell_max_qty);
+      const buyPrice = quoteMatchesTicker ? Number(guardrails.buy_estimated_unit_price) : selectedPrice;
+      const sellPrice = quoteMatchesTicker ? Number(guardrails.sell_estimated_unit_price) : selectedPrice;
+      const hasBuyPrice = Number.isFinite(buyPrice) && buyPrice > 0;
+      const hasSellPrice = Number.isFinite(sellPrice) && sellPrice > 0;
+      const positionQty = Number(guardrails && guardrails.position_qty);
+      const hasPositionInfo = quoteMatchesTicker && (guardrails && guardrails.position_available === true) && Number.isFinite(positionQty);
+      const heldQty = hasPositionInfo ? Math.max(0, positionQty) : null;
+
+      let buyQty = quoteMatchesTicker && Number.isFinite(buyQtyFromQuote)
+        ? buyQtyFromQuote
+        : 1;
+      let sellQty = quoteMatchesTicker && Number.isFinite(sellQtyFromQuote)
+        ? sellQtyFromQuote
+        : 1;
+      if (!quoteMatchesTicker && hasLimit && hasBuyPrice) buyQty = floorQty(maxNotional / buyPrice);
+      if (!quoteMatchesTicker && hasLimit && hasSellPrice) sellQty = floorQty(maxNotional / sellPrice);
+      if (!Number.isFinite(buyQty) || buyQty <= 0) buyQty = 0;
+      if (!Number.isFinite(sellQty) || sellQty <= 0) sellQty = 0;
+
+      state.tradingOrderQty.buy = buyQty;
+      state.tradingOrderQty.sell = sellQty;
+      buyBtn.textContent = '● BUY';
+      sellBtn.textContent = '● SELL';
+
+      const manualQty = getManualOrderQty();
+      if (!Number.isFinite(manualQty) || manualQty <= 0) setManualOrderQty(1);
+
+      if (!state.selected) {
+        metaEl.textContent = 'select a ticker to enable trading';
+        positionEl.textContent = 'position: —';
+        buyBtn.disabled = true;
+        sellBtn.disabled = true;
+        setBuyReason('BUY BLOCKED: select ticker');
+        setSellReason('SELL BLOCKED: select ticker');
+        qtyEl.disabled = true;
+        decBtn.disabled = true;
+        incBtn.disabled = true;
+        maxBtn.disabled = true;
+        return;
+      }
+
+      if (!guardrails) {
+        metaEl.textContent = 'trading limits unavailable';
+        positionEl.textContent = 'position: unavailable';
+        buyBtn.disabled = false;
+        sellBtn.disabled = false;
+        setBuyReason('');
+        setSellReason('');
+        qtyEl.disabled = false;
+        decBtn.disabled = false;
+        incBtn.disabled = false;
+        maxBtn.disabled = true;
+        return;
+      }
+
+      const accountCash = Number(guardrails && guardrails.account_cash);
+      const accountCurrency = String((guardrails && guardrails.account_currency) || 'USD').toUpperCase();
+      const cashText = Number.isFinite(accountCash)
+        ? (accountCurrency === 'USD' ? fmt.money(accountCash) : `${fmt.money(accountCash)} ${accountCurrency}`)
+        : '—';
+      const remainingBuyNotional = Number(guardrails && guardrails.remaining_buy_notional_usd);
+      const capText = `cap ${fmt.money(maxNotional)}${Number.isFinite(remainingBuyNotional) ? ` · remaining BUY ${fmt.money(Math.max(0, remainingBuyNotional))}` : ''} · cash ${cashText} · orders today ${guardrails.orders_today}/${guardrails.max_orders_per_day}`;
+      if (hasPositionInfo) {
+        positionEl.textContent = `position: ${formatQty(heldQty)} share(s) available to sell`;
+      } else {
+        positionEl.textContent = 'position: unavailable (Alpaca position tool not available)';
+      }
+      if (!hasBuyPrice && !hasSellPrice) {
+        metaEl.textContent = `${capText} · waiting for quote`;
+        buyBtn.disabled = true;
+        sellBtn.disabled = true;
+        setBuyReason('BUY BLOCKED: no quote');
+        setSellReason('SELL BLOCKED: no quote');
+        qtyEl.disabled = true;
+        decBtn.disabled = true;
+        incBtn.disabled = true;
+        maxBtn.disabled = true;
+        return;
+      }
+
+      if (buyQty <= 0 && sellQty <= 0) {
+        metaEl.textContent = `${capText} · current price exceeds configured cap`;
+        buyBtn.disabled = true;
+        sellBtn.disabled = true;
+        setBuyReason(Number.isFinite(remainingBuyNotional) && remainingBuyNotional <= 0
+          ? 'BUY BLOCKED: Trading Limits exhausted'
+          : 'BUY BLOCKED: max BUY = 0');
+        if (heldQty === 0) {
+          setSellReason('SELL BLOCKED: no position');
+        } else {
+          setSellReason('SELL BLOCKED: max SELL = 0');
+        }
+        qtyEl.disabled = true;
+        decBtn.disabled = true;
+        incBtn.disabled = true;
+        maxBtn.disabled = true;
+        return;
+      }
+
+      metaEl.textContent = `${capText} · max BUY ${formatQty(buyQty)} / max SELL ${formatQty(sellQty)} (quote + position)`;
+
+      buyBtn.disabled = buyQty <= 0;
+      sellBtn.disabled = sellQty <= 0;
+      if (buyQty <= 0) {
+        setBuyReason(Number.isFinite(remainingBuyNotional) && remainingBuyNotional <= 0
+          ? 'BUY BLOCKED: Trading Limits exhausted'
+          : 'BUY BLOCKED: max BUY = 0');
+      } else {
+        setBuyReason('');
+      }
+      if (sellQty <= 0) {
+        if (heldQty === 0) {
+          setSellReason('SELL BLOCKED: no position');
+        } else {
+          setSellReason('SELL BLOCKED: max SELL = 0');
+        }
+      } else {
+        setSellReason('');
+      }
+      qtyEl.disabled = false;
+      decBtn.disabled = false;
+      incBtn.disabled = false;
+      maxBtn.disabled = getSafeMaxQty() <= 0;
+
+      const currentQty = getManualOrderQty();
+      const maxBoth = Math.max(0, Math.min(buyQty || 0, sellQty || 0));
+      if (Number.isFinite(currentQty) && currentQty > 0 && maxBoth > 0 && currentQty > maxBoth) {
+        setManualOrderQty(maxBoth);
+      }
+    }
+
+    // ----------- HEALTH ---------------------------------------------------
+    function setHealthStatus(kind, message) {
+      setDot('dot-health-status', kind);
+      const statusEl = document.getElementById('health-status');
+      if (statusEl) statusEl.textContent = message;
+    }
+
+    function clearHealthRetry() {
+      if (state.healthRetryTimer) {
+        clearTimeout(state.healthRetryTimer);
+        state.healthRetryTimer = null;
+      }
+    }
+
+    function scheduleHealthRetry(delayMs = 5000) {
+      clearHealthRetry();
+      state.healthRetryTimer = setTimeout(async () => {
+        state.healthRetryTimer = null;
+        await pollHealth({ silent: false });
+      }, delayMs);
+    }
+
+    async function pollHealth(opts = {}) {
+      const silent = opts.silent === true;
+      if (!silent) setHealthStatus('warn', `CHECKING ${fmt.time()}`);
+      try {
+        const r = await fetch(`${API}/health`, { cache: 'no-store' });
+        if (!r.ok) throw new Error('health ' + r.status);
+        const j = await r.json();
+        const source = j.data_source || 'unknown';
+        const configured = j.configured_data_source || source;
+        const fetchError = String(j.last_fetch_error || '');
+        const healthKind = source === 'yahoo' ? 'ok' : source === 'unknown' ? 'warn' : 'warn';
+
+        clearHealthRetry();
+        setDot('dot-api', 'ok');
+        document.getElementById('api-version').textContent = j.version || '?';
+        document.getElementById('data-source').textContent = source;
+        setDot('dot-data', source === 'yahoo' ? 'ok' : 'warn');
+        document.getElementById('model-algo').textContent = j.model_algorithm || '?';
+        setDot('dot-model', 'ok');
+        setHealthStatus(healthKind, `${source.toUpperCase()} ${fmt.time()}`);
+
+        if (configured === 'yahoo' && source === 'demo') {
+          if (/429|too many requests/i.test(fetchError)) {
+            showDataWarning('Yahoo rate-limited (HTTP 429): using fallback demo data.');
+          } else if (fetchError) {
+            showDataWarning(`Yahoo fetch failed (${fetchError}); using fallback demo data.`);
+          } else {
+            showDataWarning('Yahoo unavailable: using fallback demo data.');
+          }
+        } else {
+          showDataWarning('');
+        }
+      } catch (e) {
+        setDot('dot-api', 'err');
+        setDot('dot-data', 'err');
+        setDot('dot-model', 'err');
+        setHealthStatus('err', `ERROR ${fmt.time()}`);
+        showDataWarning('API health unavailable — retrying in 5s.');
+        scheduleHealthRetry(5000);
+      }
+    }
+    function setDot(id, cls) {
+      const el = document.getElementById(id);
+      if (el) el.className = `dot ${cls}`;
+    }
+
+    function showDataWarning(message) {
+      const el = document.getElementById('data-warning');
+      if (!el) return;
+      if (!message) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        return;
+      }
+      el.textContent = message;
+      el.classList.remove('hidden');
+    }
+
+    // ----------- NASDAQ SYMBOLS MODAL -----------------------------------
+    function parseCsvSymbols(text) {
+      return String(text || '')
+        .split(',')
+        .map(token => token.trim().toUpperCase())
+        .filter(token => token && /^[A-Z0-9.\-]+$/.test(token));
+    }
+
+    function setNasdaqStatus(message, isError = false) {
+      const el = document.getElementById('nasdaq-status');
+      if (!el) return;
+      el.textContent = message || '';
+      el.style.color = isError ? 'var(--red)' : 'var(--muted)';
+    }
+
+    function syncNasdaqCsvFromSelection() {
+      const csvEl = document.getElementById('nasdaq-csv');
+      if (!csvEl) return;
+      csvEl.value = Array.from(state.nasdaqSelected).sort().join(',');
+      const selectedCountEl = document.getElementById('nasdaq-selected-count');
+      if (selectedCountEl) selectedCountEl.textContent = String(state.nasdaqSelected.size);
+    }
+
+    function renderNasdaqPageMeta() {
+      const metaEl = document.getElementById('nasdaq-page-meta');
+      if (!metaEl) return;
+      const start = state.nasdaqTotal === 0 ? 0 : state.nasdaqOffset + 1;
+      const end = Math.min(state.nasdaqOffset + state.nasdaqCurrentSymbols.length, state.nasdaqTotal);
+      metaEl.textContent = `${start}-${end} / ${state.nasdaqTotal}`;
+    }
+
+    function renderNasdaqList() {
+      const listEl = document.getElementById('nasdaq-list');
+      if (!listEl) return;
+      if (!state.nasdaqCurrentSymbols.length) {
+        listEl.innerHTML = '<div class="muted p-3 text-xs">no symbols for current filters</div>';
+        renderNasdaqPageMeta();
+        syncNasdaqCsvFromSelection();
+        return;
+      }
+
+      listEl.innerHTML = state.nasdaqCurrentSymbols.map((symbol) => {
+        const checked = state.nasdaqSelected.has(symbol) ? 'checked' : '';
+        return `<label class="nasdaq-row"><input type="checkbox" data-symbol="${symbol}" ${checked} /> <span class="ticker">${symbol}</span></label>`;
+      }).join('');
+
+      listEl.querySelectorAll('input[type="checkbox"][data-symbol]').forEach((box) => {
+        box.addEventListener('change', (e) => {
+          const symbol = String(e.target.getAttribute('data-symbol') || '');
+          if (!symbol) return;
+          if (e.target.checked) state.nasdaqSelected.add(symbol);
+          else state.nasdaqSelected.delete(symbol);
+          syncNasdaqCsvFromSelection();
+        });
+      });
+
+      renderNasdaqPageMeta();
+      syncNasdaqCsvFromSelection();
+    }
+
+    async function loadNasdaqSymbolsPage() {
+      const params = new URLSearchParams();
+      params.set('limit', String(state.nasdaqLimit));
+      params.set('offset', String(state.nasdaqOffset));
+      params.set('universe', state.nasdaqUniverse || 'all');
+      if (state.nasdaqQuery) params.set('q', state.nasdaqQuery);
+      if (state.nasdaqPrefix) params.set('starts_with', state.nasdaqPrefix);
+
+      setNasdaqStatus('loading symbols...');
+      try {
+        const r = await fetch(`${API}/api/nasdaq-symbols?${params.toString()}`, { cache: 'no-store' });
+        const j = await r.json();
+        if (!r.ok || !j || j.success !== true) {
+          throw new Error(j && j.detail ? j.detail : 'failed to load NASDAQ symbols');
+        }
+        state.nasdaqCurrentSymbols = Array.isArray(j.symbols) ? j.symbols : [];
+        state.nasdaqTotal = Number(j.total || 0);
+        if (Array.isArray(j.available_universes) && j.available_universes.length) {
+          state.nasdaqAvailableUniverses = j.available_universes.map((v) => String(v || '').toLowerCase()).filter(Boolean);
+          if (!state.nasdaqAvailableUniverses.includes(state.nasdaqUniverse)) {
+            state.nasdaqUniverse = state.nasdaqAvailableUniverses[0];
+          }
+          initNasdaqUniverses();
+        }
+        state.nasdaqCurrentSymbols.forEach((sym) => state.nasdaqKnownSymbols.add(sym));
+        renderNasdaqList();
+        const universeLabel = (j.universe || state.nasdaqUniverse || 'all').toUpperCase();
+        setNasdaqStatus(`loaded ${state.nasdaqCurrentSymbols.length} symbols (${universeLabel})`);
+      } catch (e) {
+        state.nasdaqCurrentSymbols = [];
+        state.nasdaqTotal = 0;
+        renderNasdaqList();
+        setNasdaqStatus(`error: ${String(e)}`, true);
+      }
+    }
+
+    function openNasdaqModal() {
+      const backdrop = document.getElementById('nasdaq-modal-backdrop');
+      if (!backdrop) return;
+      backdrop.classList.remove('hidden');
+      backdrop.setAttribute('aria-hidden', 'false');
+      state.nasdaqOffset = 0;
+      loadNasdaqSymbolsPage();
+      const input = document.getElementById('nasdaq-search');
+      if (input) input.focus();
+    }
+
+    function closeNasdaqModal() {
+      const backdrop = document.getElementById('nasdaq-modal-backdrop');
+      if (!backdrop) return;
+      backdrop.classList.add('hidden');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+
+    function initNasdaqLetters() {
+      const lettersEl = document.getElementById('nasdaq-letters');
+      if (!lettersEl) return;
+      const letters = ['ALL'].concat('ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''));
+      lettersEl.innerHTML = letters.map((letter) => {
+        const value = letter === 'ALL' ? '' : letter;
+        const active = state.nasdaqPrefix === value ? 'style="border-color: var(--amber); color: var(--amber);"' : '';
+        return `<button type="button" class="btn text-xs" data-letter="${value}" ${active}>${letter}</button>`;
+      }).join('');
+      lettersEl.querySelectorAll('button[data-letter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.nasdaqPrefix = String(btn.getAttribute('data-letter') || '');
+          state.nasdaqOffset = 0;
+          initNasdaqLetters();
+          loadNasdaqSymbolsPage();
+        });
+      });
+    }
+
+    function initNasdaqUniverses() {
+      const universesEl = document.getElementById('nasdaq-universes');
+      if (!universesEl) return;
+
+      const labelMap = {
+        all: 'ALL',
+        midcap: 'MID CAP',
+        smallcap: 'SMALL CAP',
+      };
+      const options = state.nasdaqAvailableUniverses.map((value) => ({
+        value,
+        label: labelMap[value] || value.toUpperCase(),
+      }));
+
+      universesEl.innerHTML = options.map((opt) => {
+        const active = state.nasdaqUniverse === opt.value ? 'style="border-color: var(--amber); color: var(--amber);"' : '';
+        return `<button type="button" class="btn text-xs" data-universe="${opt.value}" ${active}>${opt.label}</button>`;
+      }).join('');
+
+      universesEl.querySelectorAll('button[data-universe]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextUniverse = String(btn.getAttribute('data-universe') || 'all');
+          if (nextUniverse === state.nasdaqUniverse) return;
+          state.nasdaqUniverse = nextUniverse;
+          state.nasdaqOffset = 0;
+          state.nasdaqPrefix = '';
+          initNasdaqUniverses();
+          initNasdaqLetters();
+          loadNasdaqSymbolsPage();
+        });
+      });
+    }
+
+    async function addSymbolsToWatchlist(symbols, opts = {}) {
+      const replace = opts.replace === true;
+      if (replace) {
+        const clearResp = await fetch(`${API}/api/watchlist/clear`, { method: 'DELETE' });
+        const clearPayload = await clearResp.json();
+        if (!clearResp.ok || !clearPayload || clearPayload.success !== true) {
+          throw new Error(clearPayload && clearPayload.error ? clearPayload.error : 'watchlist clear failed');
+        }
+      }
+
+      let added = 0;
+      let skipped = 0;
+      let failed = 0;
+
+      for (const symbol of symbols) {
+        try {
+          const r = await fetch(`${API}/api/watchlist/add`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ticker: symbol })
+          });
+          const j = await r.json();
+          if (r.ok && j && j.success) added += 1;
+          else if (j && typeof j.error === 'string' && /already in watch list/i.test(j.error)) skipped += 1;
+          else failed += 1;
+        } catch (e) {
+          failed += 1;
+        }
+      }
+
+      await loadWatchlist();
+      await analyzeAll();
+      return { added, skipped, failed };
+    }
+
+    // ----------- WATCHLIST ------------------------------------------------
+    async function loadWatchlist() {
+      try {
+        const r = await fetch(`${API}/api/watchlist`);
+        const j = await r.json();
+        state.watchlist = (j && j.stocks) || [];
+        const activeTickers = new Set(state.watchlist.map((s) => s.ticker));
+        state.checkedWatchlist.forEach((ticker) => {
+          if (!activeTickers.has(ticker)) state.checkedWatchlist.delete(ticker);
+        });
+        document.getElementById('watchlist-count').textContent = `${state.watchlist.length} SYM`;
+        renderWatchlist();
+      } catch (e) { console.error('loadWatchlist', e); }
+    }
+
+    async function analyzeAll(opts = {}) {
+      if (state.analyzing) {
+        console.log('[analyzeAll] previous cycle still in flight — skipping');
+        return;
+      }
+      const retrain = opts.retrain === true;
+      state.analyzing = true;
+      const banner = document.getElementById('training-banner');
+      const progress = document.getElementById('training-progress');
+      const analyzeBtn = document.getElementById('analyze-all-btn');
+      const analyzeSelectedBtn = document.getElementById('analyze-selected-btn');
+
+      if (retrain && state.watchlist.length) {
+        progress.textContent = `0/${state.watchlist.length}`;
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+        analyzeBtn.disabled = true;
+        if (analyzeSelectedBtn) analyzeSelectedBtn.disabled = true;
+        analyzeBtn.textContent = '⟳ TRAINING…';
+        incrementRetrainCycles();
+      }
+
+      try {
+        const url = `${API}/api/analyze/watchlist${retrain ? '?force_retrain=true' : ''}`;
+        const { payload: j } = await fetchJsonWithTimeout(url, { method: 'POST' }, 120000);
+        if (j && j.stocks) {
+          j.stocks.forEach(s => { if (s.ticker) state.analyses[s.ticker] = s; });
+          document.getElementById('agg-buy').textContent  = (j.recommendations && j.recommendations.buy)  || 0;
+          document.getElementById('agg-hold').textContent = (j.recommendations && j.recommendations.hold) || 0;
+          document.getElementById('agg-sell').textContent = (j.recommendations && j.recommendations.sell) || 0;
+          if (retrain && j.retrained != null) {
+            progress.textContent = `${j.retrained}/${state.watchlist.length}`;
+          }
+        }
+        renderWatchlist();
+        setLastUpdateNow();
+      } catch (e) {
+        console.error('analyzeAll', e);
+        showDataWarning(`Analyze-all failed: ${String(e)}`);
+      } finally {
+        state.analyzing = false;
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+        analyzeBtn.disabled = false;
+        if (analyzeSelectedBtn) {
+          const selectedCount = state.watchlist.filter((s) => state.checkedWatchlist.has(s.ticker)).length;
+          analyzeSelectedBtn.disabled = selectedCount === 0;
+        }
+        analyzeBtn.textContent = '⟳ ANALYZE-ALL';
+      }
+    }
+
+    function refreshAggregateFromAnalyses() {
+      let buy = 0;
+      let hold = 0;
+      let sell = 0;
+      state.watchlist.forEach((s) => {
+        const action = String((state.analyses[s.ticker] && state.analyses[s.ticker].action) || '').toUpperCase();
+        if (action === 'BUY') buy += 1;
+        else if (action === 'HOLD') hold += 1;
+        else if (action === 'SELL') sell += 1;
+      });
+      document.getElementById('agg-buy').textContent = String(buy);
+      document.getElementById('agg-hold').textContent = String(hold);
+      document.getElementById('agg-sell').textContent = String(sell);
+    }
+
+    async function analyzeSelected(opts = {}) {
+      if (state.analyzing) {
+        console.log('[analyzeSelected] previous cycle still in flight — skipping');
+        return;
+      }
+
+      const selectedTickers = state.watchlist
+        .map((s) => s.ticker)
+        .filter((ticker) => state.checkedWatchlist.has(ticker));
+
+      if (!selectedTickers.length) {
+        showDataWarning('Select at least one ticker checkbox first.');
+        return;
+      }
+
+      const retrain = opts.retrain === true;
+      state.analyzing = true;
+      const banner = document.getElementById('training-banner');
+      const progress = document.getElementById('training-progress');
+      const analyzeBtn = document.getElementById('analyze-all-btn');
+      const analyzeSelectedBtn = document.getElementById('analyze-selected-btn');
+
+      if (retrain) {
+        progress.textContent = `0/${selectedTickers.length}`;
+        banner.classList.remove('hidden');
+        banner.classList.add('flex');
+        incrementRetrainCycles();
+      }
+
+      analyzeBtn.disabled = true;
+      if (analyzeSelectedBtn) {
+        analyzeSelectedBtn.disabled = true;
+        analyzeSelectedBtn.textContent = '⟳ ANALYZING…';
+      }
+
+      let done = 0;
+      let failed = 0;
+      try {
+        for (const ticker of selectedTickers) {
+          try {
+            const { payload: j } = await fetchJsonWithTimeout(
+              `${API}/api/analyze/stock`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ticker, force_retrain: retrain }),
+              },
+              120000,
+            );
+
+            if (j && j.success && j.prediction) {
+              state.analyses[ticker] = {
+                ticker,
+                action: j.prediction.action,
+                confidence: j.prediction.confidence,
+                price: j.prediction.latest_price,
+              };
+              done += 1;
+            } else {
+              state.analyses[ticker] = { ticker, error: getErrMsg(j), action: 'ERR' };
+              failed += 1;
+            }
+          } catch (err) {
+            state.analyses[ticker] = { ticker, error: String(err), action: 'ERR' };
+            failed += 1;
+          }
+          if (retrain) progress.textContent = `${done + failed}/${selectedTickers.length}`;
+        }
+
+        refreshAggregateFromAnalyses();
+        renderWatchlist();
+        setLastUpdateNow();
+        if (failed > 0) {
+          showDataWarning(`Analyze-selected finished with failures (${failed}/${selectedTickers.length}).`);
+        }
+      } finally {
+        state.analyzing = false;
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+        analyzeBtn.disabled = false;
+        if (analyzeSelectedBtn) {
+          const selectedCount = state.watchlist.filter((s) => state.checkedWatchlist.has(s.ticker)).length;
+          analyzeSelectedBtn.disabled = selectedCount === 0;
+          analyzeSelectedBtn.textContent = '⟳ ANALIZE-SELECTED';
+        }
+      }
+    }
+
+    function renderWatchlist() {
+      const tbody = document.getElementById('watchlist-tbody');
+      const selectedCountEl = document.getElementById('watchlist-selected-count');
+      const delBtn = document.getElementById('watchlist-del-btn');
+      const checkAllEl = document.getElementById('watchlist-check-all');
+      const analyzeSelectedBtn = document.getElementById('analyze-selected-btn');
+      if (!state.watchlist.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="muted p-4 text-center">watchlist is empty — add a ticker above</td></tr>`;
+        if (selectedCountEl) selectedCountEl.textContent = '0';
+        if (delBtn) delBtn.disabled = true;
+        if (analyzeSelectedBtn) analyzeSelectedBtn.disabled = true;
+        if (checkAllEl) {
+          checkAllEl.checked = false;
+          checkAllEl.indeterminate = false;
+          checkAllEl.disabled = true;
+        }
+        return;
+      }
+      tbody.innerHTML = state.watchlist.map(s => {
+        const a = state.analyses[s.ticker] || {};
+        const hasError = !!a.error;
+        const action = (a.action || '—').toUpperCase();
+        const actionLabel = hasError ? 'ERR' : action;
+        const actCls = hasError
+          ? 'action-sell'
+          : action === 'BUY' ? 'action-buy' : action === 'SELL' ? 'action-sell' : action === 'HOLD' ? 'action-hold' : 'muted';
+        const conf = a.confidence != null ? fmt.pct(a.confidence) : '—';
+        const price = a.price != null ? fmt.money(a.price) : '—';
+        const active = state.selected === s.ticker ? 'row-active' : '';
+        const checked = state.checkedWatchlist.has(s.ticker) ? 'checked' : '';
+        const title = hasError ? ` title="${String(a.error).replace(/"/g, '&quot;')}"` : '';
+        return `<tr class="row-hover ${active}" data-ticker="${s.ticker}" data-testid="watchlist-row-${s.ticker}">
+          <td class="text-center"><input type="checkbox" class="watchlist-check" data-watchlist-ticker="${s.ticker}" ${checked} aria-label="select ${s.ticker}" /></td>
+          <td class="ticker">${s.ticker}</td>
+          <td><span class="pill ${actCls}"${title}>${actionLabel}</span></td>
+          <td class="num text-right">${conf}</td>
+          <td class="num text-right">${price}</td>
+          <td class="text-right muted text-xs">▶</td>
+        </tr>`;
+      }).join('');
+
+      const selectedCount = state.watchlist.filter((s) => state.checkedWatchlist.has(s.ticker)).length;
+      if (selectedCountEl) selectedCountEl.textContent = String(selectedCount);
+      if (delBtn) delBtn.disabled = selectedCount === 0;
+      if (analyzeSelectedBtn) analyzeSelectedBtn.disabled = selectedCount === 0 || state.analyzing;
+      if (checkAllEl) {
+        checkAllEl.disabled = false;
+        checkAllEl.checked = selectedCount > 0 && selectedCount === state.watchlist.length;
+        checkAllEl.indeterminate = selectedCount > 0 && selectedCount < state.watchlist.length;
+      }
+
+      tbody.querySelectorAll('input.watchlist-check').forEach((box) => {
+        box.addEventListener('click', (ev) => ev.stopPropagation());
+        box.addEventListener('change', () => {
+          const ticker = box.getAttribute('data-watchlist-ticker') || '';
+          if (!ticker) return;
+          if (box.checked) state.checkedWatchlist.add(ticker);
+          else state.checkedWatchlist.delete(ticker);
+          renderWatchlist();
+        });
+      });
+
+      tbody.querySelectorAll('tr[data-ticker]').forEach(tr => {
+        tr.addEventListener('click', () => selectTicker(tr.dataset.ticker));
+      });
+    }
+
+    function clearSelectedTickerPanel() {
+      state.selected = null;
+      document.getElementById('reanalyze-btn').disabled = true;
+      document.getElementById('remove-btn').disabled = true;
+      document.getElementById('buy-btn').disabled = true;
+      document.getElementById('sell-btn').disabled = true;
+      document.getElementById('order-qty').disabled = true;
+      document.getElementById('order-qty-dec').disabled = true;
+      document.getElementById('order-qty-inc').disabled = true;
+      document.getElementById('order-qty-max').disabled = true;
+      document.getElementById('trading-meta').textContent = 'select a ticker to enable trading';
+      document.getElementById('position-meta').textContent = 'position: —';
+      document.getElementById('sel-ticker').textContent = '—';
+      document.getElementById('sel-price').textContent = '—';
+      document.getElementById('sel-change').textContent = '—';
+      document.getElementById('sel-action').textContent = '—';
+      document.getElementById('sel-action').className = 'pill text-2xl px-3 py-1';
+      document.getElementById('sel-confidence').textContent = '—';
+      ['buy','hold','sell'].forEach(k => setProb(k, 0));
+      document.getElementById('fund-list').innerHTML = '<div class="muted text-xs">select a ticker…</div>';
+      if (state.chart) { state.chart.destroy(); state.chart = null; }
+      document.getElementById('chart-meta').textContent = '—';
+    }
+
+    document.getElementById('add-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('add-ticker');
+      const ticker = (input.value || '').trim().toUpperCase();
+      if (!ticker) return;
+      input.value = '';
+      const r = await fetch(`${API}/api/watchlist/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ticker })
+      });
+      const j = await r.json();
+      if (!j.success) console.warn(j.error || 'add failed');
+      await loadWatchlist();
+      await analyzeAll();
+      selectTicker(ticker);
+    });
+
+    document.getElementById('watchlist-check-all').addEventListener('change', (e) => {
+      if (e.target.checked) {
+        state.watchlist.forEach((s) => state.checkedWatchlist.add(s.ticker));
+      } else {
+        state.checkedWatchlist.clear();
+      }
+      renderWatchlist();
+    });
+
+    document.getElementById('watchlist-del-btn').addEventListener('click', async () => {
+      const selectedTickers = state.watchlist
+        .map((s) => s.ticker)
+        .filter((ticker) => state.checkedWatchlist.has(ticker));
+
+      if (!selectedTickers.length) return;
+      if (!confirm(`Remove ${selectedTickers.length} selected ticker(s) from watchlist?`)) return;
+
+      const delBtn = document.getElementById('watchlist-del-btn');
+      delBtn.disabled = true;
+
+      const removed = [];
+      const failed = [];
+      for (const ticker of selectedTickers) {
+        try {
+          const resp = await fetch(`${API}/api/watchlist/remove?ticker=${encodeURIComponent(ticker)}`, { method: 'DELETE' });
+          const payload = await resp.json();
+          if (resp.ok && payload && payload.success) {
+            removed.push(ticker);
+          } else {
+            failed.push(ticker);
+          }
+        } catch (_) {
+          failed.push(ticker);
+        }
+      }
+
+      removed.forEach((ticker) => {
+        state.checkedWatchlist.delete(ticker);
+        delete state.analyses[ticker];
+      });
+
+      if (state.selected && removed.includes(state.selected)) {
+        clearSelectedTickerPanel();
+      }
+
+      await loadWatchlist();
+      await analyzeAll();
+
+      if (failed.length) {
+        showDataWarning(`Failed to remove: ${failed.slice(0, 8).join(', ')}`);
+      }
+    });
+
+    document.getElementById('analyze-all-btn').addEventListener('click', async () => {
+      const now = Date.now();
+      const remaining = MANUAL_ANALYZE_COOLDOWN_MS - (now - state.lastManualAnalyzeAt);
+      if (remaining > 0) {
+        showDataWarning(`Analyze-all cooldown: wait ${Math.ceil(remaining / 1000)}s before next retrain.`);
+        return;
+      }
+      state.lastManualAnalyzeAt = now;
+      await analyzeAll({ retrain: true });
+    });
+
+    document.getElementById('analyze-selected-btn').addEventListener('click', async () => {
+      const now = Date.now();
+      const remaining = MANUAL_ANALYZE_COOLDOWN_MS - (now - state.lastManualAnalyzeAt);
+      if (remaining > 0) {
+        showDataWarning(`Analyze-selected cooldown: wait ${Math.ceil(remaining / 1000)}s before next retrain.`);
+        return;
+      }
+      state.lastManualAnalyzeAt = now;
+      await analyzeSelected({ retrain: true });
+    });
+
+    // ----------- DETAIL PANEL --------------------------------------------
+    async function selectTicker(ticker) {
+      state.selected = ticker;
+      renderWatchlist();
+      document.getElementById('sel-ticker').textContent = ticker;
+      document.getElementById('reanalyze-btn').disabled = false;
+      document.getElementById('remove-btn').disabled = false;
+      document.getElementById('buy-btn').disabled = true;
+      document.getElementById('sell-btn').disabled = true;
+      updateTradingButtons();
+
+      // mark prediction panel loading
+      document.getElementById('prediction-check-time').textContent = '…';
+      document.getElementById('prediction-meta').innerHTML = '<span class="blink">●</span> ANALYZING…';
+      document.getElementById('chart-meta').textContent = 'loading…';
+
+      const [analyze, series] = await Promise.all([
+        fetch(`${API}/api/analyze/stock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticker, force_retrain: false })
+        }).then(r => r.json()).catch(e => ({ success:false, error:String(e) })),
+        fetch(`${API}/api/data/series?ticker=${encodeURIComponent(ticker)}&points=90`)
+          .then(r => r.json()).catch(e => ({ success:false, error:String(e) })),
+      ]);
+
+      renderPrediction(analyze);
+      renderChart(series);
+      renderFundamentals(analyze);
+      await fetchTradingGuardrails(ticker);
+
+      setLastUpdateNow();
+    }
+
+    function renderPrediction(j) {
+      if (!j || !j.success) {
+        document.getElementById('prediction-meta').textContent = 'ERR ' + getErrMsg(j);
+        document.getElementById('prediction-check-time').textContent = fmt.time();
+        return;
+      }
+      const p = j.prediction || {};
+      const probs = p.probabilities || {};
+      const action = (p.action || '—').toUpperCase();
+
+      const el = document.getElementById('sel-action');
+      el.textContent = action;
+      el.className = 'pill text-2xl px-3 py-1';
+      if (action === 'BUY')  el.classList.add('action-buy');
+      if (action === 'SELL') el.classList.add('action-sell');
+      if (action === 'HOLD') el.classList.add('action-hold');
+
+      document.getElementById('sel-confidence').textContent = fmt.pct(p.confidence);
+      document.getElementById('sel-price').textContent = fmt.money(p.latest_price);
+      updateTradingButtons(p.latest_price);
+
+      setProb('buy',  probs.BUY);
+      setProb('hold', probs.HOLD);
+      setProb('sell', probs.SELL);
+
+      const t = j.training;
+      const tStr = t && t.success
+        ? `model trained · acc=${fmt.pct(t.test_accuracy || t.accuracy)} · n=${t.training_samples || '?'}`
+        : 'using cached model';
+      document.getElementById('prediction-meta').textContent = tStr;
+      document.getElementById('prediction-check-time').textContent = fmt.time();
+
+      // also update aggregate row
+      state.analyses[j.ticker] = {
+        ticker: j.ticker,
+        action: p.action,
+        confidence: p.confidence,
+        price: p.latest_price,
+      };
+      renderWatchlist();
+    }
+
+    function setProb(k, v) {
+      const w = (v == null) ? 0 : Math.max(0, Math.min(1, Number(v))) * 100;
+      document.getElementById('prob-' + k).style.width = w.toFixed(1) + '%';
+      document.getElementById('prob-' + k + '-txt').textContent = w.toFixed(1) + '%';
+    }
+
+    function renderFundamentals(j) {
+      const f = (j && j.fundamentals) || {};
+      const isDemo = !!f.note;   // mock fallback path adds a 'note' field
+      const rows = [
+        ['P/E ratio',     fmt.num(f.pe_ratio, 2)],
+        ['Market Cap',    fmt.compact(f.market_cap)],
+        ['Dividend Yld',  f.dividend_yield != null ? fmt.pct(f.dividend_yield) : '—'],
+        ['52w High',      fmt.money(f.fifty_two_week_high)],
+        ['52w Low',       fmt.money(f.fifty_two_week_low)],
+        ['Beta',          fmt.num(f.beta, 2)],
+        ['Earnings Gr.',  f.earnings_growth != null ? fmt.pct(f.earnings_growth) : '—'],
+        ['ROE',           f.roe != null ? fmt.pct(f.roe) : '—'],
+        ['Profit Margin', f.profit_margin != null ? fmt.pct(f.profit_margin) : '—'],
+        ['Debt / Equity', fmt.num(f.debt_to_equity, 2)],
+        ['Sector',        f.sector || '—'],
+        ['Industry',      f.industry || '—'],
+      ];
+      const banner = isDemo
+        ? `<div class="text-xs px-2 py-1 mb-2 border" style="border-color: var(--yellow); color: var(--yellow); background: rgba(255,208,0,0.06);" data-testid="fundamentals-demo-warning">⚠ demo / fallback data — yfinance fetch failed</div>`
+        : '';
+      document.getElementById('fund-list').innerHTML = banner + rows.map(([k, v]) =>
+        `<div class="flex justify-between border-b border-[color:var(--border)] py-1">
+          <span class="muted">${k}</span>
+          <span class="num">${v}</span>
+        </div>`).join('');
+    }
+
+    function renderChart(j) {
+      const cnv = document.getElementById('price-chart');
+      if (!j || !j.success || !j.series || !j.series.length) {
+        document.getElementById('chart-meta').textContent = 'no data';
+        if (state.chart) state.chart.destroy();
+        state.chart = null;
+        const ctx = cnv.getContext('2d');
+        ctx.clearRect(0, 0, cnv.width, cnv.height);
+        return;
+      }
+      const labels = j.series.map(p => p.date);
+      const closes = j.series.map(p => p.close);
+      const first = closes[0], last = closes[closes.length - 1];
+      const chgPct = ((last - first) / first) * 100;
+      document.getElementById('chart-meta').textContent =
+        `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
+
+      const changeEl = document.getElementById('sel-change');
+      changeEl.textContent = `${chgPct >= 0 ? '▲' : '▼'} ${chgPct.toFixed(2)}% over 90D`;
+      changeEl.style.color = chgPct >= 0 ? 'var(--green)' : 'var(--red)';
+
+      const ctx = cnv.getContext('2d');
+      if (state.chart) state.chart.destroy();
+      state.chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            data: closes,
+            borderColor: '#ffb000',
+            backgroundColor: 'rgba(255,176,0,0.08)',
+            tension: 0.15,
+            fill: true,
+            pointRadius: 0,
+            borderWidth: 1.5,
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: {
+            mode: 'index', intersect: false,
+            backgroundColor: '#0d1117', borderColor: '#1f2630', borderWidth: 1, titleColor: '#00bcd4', bodyColor: '#d7dde4',
+          }},
+          scales: {
+            x: { ticks: { color: '#6a7480', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 8 },
+                 grid: { color: '#131820', drawBorder: false } },
+            y: { ticks: { color: '#6a7480', font: { family: 'JetBrains Mono', size: 10 }, callback: v => fmt.money(v) },
+                 grid: { color: '#131820', drawBorder: false }, position: 'right' }
+          }
+        }
+      });
+    }
+
+    document.getElementById('reanalyze-btn').addEventListener('click', async () => {
+      if (!state.selected) return;
+      const btn = document.getElementById('reanalyze-btn');
+      btn.disabled = true; btn.textContent = '⟳ RETRAINING…';
+      incrementRetrainCycles();
+      try {
+        const { payload: j } = await fetchJsonWithTimeout(`${API}/api/analyze/stock`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticker: state.selected, force_retrain: true })
+        }, 120000);
+        renderPrediction(j);
+        renderFundamentals(j);
+        setLastUpdateNow();
+      } catch (e) {
+        showDataWarning(`Re-analyze failed: ${String(e)}`);
+      } finally {
+        btn.disabled = false; btn.textContent = '⟳ RE-ANALYZE (force retrain)';
+      }
+    });
+
+    // Trading buttons
+    function buildOrderErrorMessage(detail) {
+      if (!detail || typeof detail !== 'object') return `Order failed: ${getErrMsg(detail)}`;
+      if (detail.error === 'max_notional_exceeded') {
+        const maxNotional = detail.max_notional_usd != null ? fmt.money(detail.max_notional_usd) : 'configured cap';
+        const notional = detail.notional_usd != null ? fmt.money(detail.notional_usd) : 'requested notional';
+        const suggestedQty = detail.suggested_qty != null ? formatQty(detail.suggested_qty) : null;
+        return suggestedQty && Number(detail.suggested_qty) > 0
+          ? `Order blocked by guardrail. ${notional} exceeds ${maxNotional}. Try ${suggestedQty} share(s).`
+          : `Order blocked by guardrail. ${notional} exceeds ${maxNotional}.`;
+      }
+      return detail.message ? `Order failed: ${detail.message}` : `Order failed: ${getErrMsg(detail)}`;
+    }
+
+    async function placeOrder(side, qtyOverride = null, skipConfirm = false) {
+      if (!state.selected) return;
+      let qty = qtyOverride != null ? qtyOverride : getManualOrderQty();
+      if (!Number.isFinite(qty) || qty <= 0) {
+        alert('Enter a valid positive quantity.');
+        return;
+      }
+
+      const maxAllowed = Number(state.tradingOrderQty[side] || 0);
+      if (maxAllowed > 0 && qty > maxAllowed) {
+        const useMax = confirm(`Requested qty ${formatQty(qty)} exceeds current ${side.toUpperCase()} max ${formatQty(maxAllowed)}. Use max qty?`);
+        if (!useMax) return;
+        qty = maxAllowed;
+        setManualOrderQty(qty);
+      }
+
+      if (!qty || qty <= 0) {
+        alert('Order disabled by current trading limit.');
+        return;
+      }
+      if (!skipConfirm) {
+        const confirmed = confirm(`Place ${side.toUpperCase()} order: ${formatQty(qty)} share(s) of ${state.selected}?`);
+        if (!confirmed) return;
+      }
+
+      const btn = side === 'buy' ? document.getElementById('buy-btn') : document.getElementById('sell-btn');
+      btn.disabled = true;
+      btn.textContent = side === 'buy' ? '⟳ BUYING…' : '⟳ SELLING…';
+
+      try {
+        const r = await fetch(`${API}/api/trading/order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticker: state.selected, side, qty })
+        });
+        const j = await r.json();
+
+        if (!j.success) {
+          const detail = j.detail && typeof j.detail === 'object' ? j.detail : j;
+          if (detail.error === 'max_notional_exceeded' && detail.suggested_qty > 0 && detail.suggested_qty !== qty) {
+            const retry = confirm(`${buildOrderErrorMessage(detail)}\n\nRetry with ${formatQty(detail.suggested_qty)} share(s)?`);
+            if (retry) {
+              await placeOrder(side, detail.suggested_qty, true);
+              return;
+            }
+          }
+          alert(buildOrderErrorMessage(detail));
+        } else {
+          const executedQty = Number(j.qty);
+          const requestedQty = Number(j.requested_qty);
+          const qtyText = Number.isFinite(executedQty) ? formatQty(executedQty) : formatQty(qty);
+          const adjusted = j.adjusted_for_guardrails === true
+            && Number.isFinite(executedQty)
+            && Number.isFinite(requestedQty)
+            && executedQty !== requestedQty;
+          alert(adjusted
+            ? `✓ ${side.toUpperCase()} order placed: ${qtyText} share(s) of ${state.selected} (auto-adjusted from ${formatQty(requestedQty)} by guardrails).`
+            : `✓ ${side.toUpperCase()} order placed: ${qtyText} share(s) of ${state.selected}`);
+          if (Number.isFinite(executedQty) && executedQty > 0) setManualOrderQty(executedQty);
+          await fetchTradingGuardrails(state.selected);
+        }
+      } catch (e) {
+        alert(`Error: ${String(e)}`);
+      } finally {
+        btn.disabled = false;
+        updateTradingButtons();
+      }
+    }
+
+    const buyBtn = document.getElementById('buy-btn');
+    const sellBtn = document.getElementById('sell-btn');
+    const stopCronBtn = document.getElementById('stop-cron-btn');
+    const sellAllBtn = document.getElementById('sell-all-btn');
+    const qtyDecBtn = document.getElementById('order-qty-dec');
+    const qtyIncBtn = document.getElementById('order-qty-inc');
+    const qtyMaxBtn = document.getElementById('order-qty-max');
+    const limitSaveBtn = document.getElementById('limit-save-btn');
+    if (buyBtn) buyBtn.addEventListener('click', () => placeOrder('buy'));
+    if (sellBtn) sellBtn.addEventListener('click', () => placeOrder('sell'));
+    if (stopCronBtn) stopCronBtn.addEventListener('click', stopCronJobsForMe);
+    if (sellAllBtn) sellAllBtn.addEventListener('click', sellAllPositions);
+    if (qtyDecBtn) qtyDecBtn.addEventListener('click', () => adjustManualQty(-1));
+    if (qtyIncBtn) qtyIncBtn.addEventListener('click', () => adjustManualQty(1));
+    if (qtyMaxBtn) qtyMaxBtn.addEventListener('click', () => setMaxManualQty());
+    if (limitSaveBtn) limitSaveBtn.addEventListener('click', saveTradingLimit);
+    const retrainResetBtn = document.getElementById('retrain-reset-btn');
+    if (retrainResetBtn) retrainResetBtn.addEventListener('click', resetRetrainCycles);
+
+    const nasdaqQuickLink = document.getElementById('quick-link-nasdaq-symbols');
+    const uiWorkspacePanel = document.getElementById('ui-workspace-panel');
+    const uiWorkspaceFrame = document.getElementById('ui-workspace-iframe');
+    const menuLinkPortfolio = document.querySelector('[data-testid="menu-link-portfolio"]');
+    const menuLinkMarketOutlook = document.getElementById('menu-link-market-outlook');
+    const watchlistPanel = document.querySelector('[data-testid="watchlist-panel"]');
+    const detailPanel = document.querySelector('[data-testid="detail-panel"]');
+    let activeMenuEmbedLink = null;
+    const nasdaqCloseBtn = document.getElementById('nasdaq-close-btn');
+    const nasdaqBackdrop = document.getElementById('nasdaq-modal-backdrop');
+    const nasdaqSearch = document.getElementById('nasdaq-search');
+    const nasdaqPrevPage = document.getElementById('nasdaq-prev-page');
+    const nasdaqNextPage = document.getElementById('nasdaq-next-page');
+    const nasdaqSelectVisible = document.getElementById('nasdaq-select-visible');
+    const nasdaqClearSelected = document.getElementById('nasdaq-clear-selected');
+    const nasdaqApplyCsv = document.getElementById('nasdaq-apply-csv');
+    const nasdaqCopyCsv = document.getElementById('nasdaq-copy-csv');
+    const nasdaqFillAdd = document.getElementById('nasdaq-fill-add');
+    const nasdaqAddWatchlist = document.getElementById('nasdaq-add-watchlist');
+    const nasdaqReplaceWatchlist = document.getElementById('nasdaq-replace-watchlist');
+
+    function setActiveMenuLink(link) {
+      if (activeMenuEmbedLink && activeMenuEmbedLink !== link) {
+        activeMenuEmbedLink.classList.remove('menu-link-active');
+      }
+      activeMenuEmbedLink = link || null;
+      if (activeMenuEmbedLink) {
+        activeMenuEmbedLink.classList.add('menu-link-active');
+      }
+    }
+
+    function openWorkspaceFrame(src, title, link) {
+      if (!src || !uiWorkspacePanel || !uiWorkspaceFrame || !watchlistPanel || !detailPanel) return;
+      uiWorkspacePanel.classList.remove('hidden');
+      watchlistPanel.classList.add('hidden');
+      detailPanel.classList.add('hidden');
+      setActiveMenuLink(link || null);
+      if (uiWorkspaceFrame.getAttribute('src') !== src) {
+        uiWorkspaceFrame.setAttribute('src', src);
+      }
+    }
+
+    function closeWorkspaceFrame() {
+      if (!uiWorkspacePanel || !watchlistPanel || !detailPanel) return;
+      uiWorkspacePanel.classList.add('hidden');
+      watchlistPanel.classList.remove('hidden');
+      detailPanel.classList.remove('hidden');
+      setActiveMenuLink(null);
+    }
+
+    document.querySelectorAll('[data-embed-src]').forEach((link) => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const src = link.getAttribute('data-embed-src') || link.getAttribute('href') || '';
+        const title = link.getAttribute('data-embed-title') || link.textContent || 'WORKSPACE';
+        openWorkspaceFrame(src, title, link);
+      });
+    });
+    if (menuLinkMarketOutlook) {
+      menuLinkMarketOutlook.addEventListener('click', (e) => {
+        e.preventDefault();
+        closeWorkspaceFrame();
+      });
+    }
+
+    if (nasdaqQuickLink) {
+      nasdaqQuickLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        openNasdaqModal();
+      });
+    }
+    if (nasdaqCloseBtn) nasdaqCloseBtn.addEventListener('click', closeNasdaqModal);
+    if (nasdaqBackdrop) {
+      nasdaqBackdrop.addEventListener('click', (e) => {
+        if (e.target === nasdaqBackdrop) closeNasdaqModal();
+      });
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeNasdaqModal();
+    });
+
+    if (nasdaqSearch) {
+      nasdaqSearch.addEventListener('input', () => {
+        state.nasdaqQuery = String(nasdaqSearch.value || '').trim().toUpperCase();
+        state.nasdaqOffset = 0;
+        loadNasdaqSymbolsPage();
+      });
+    }
+    if (nasdaqPrevPage) {
+      nasdaqPrevPage.addEventListener('click', () => {
+        state.nasdaqOffset = Math.max(0, state.nasdaqOffset - state.nasdaqLimit);
+        loadNasdaqSymbolsPage();
+      });
+    }
+    if (nasdaqNextPage) {
+      nasdaqNextPage.addEventListener('click', () => {
+        if (state.nasdaqOffset + state.nasdaqLimit >= state.nasdaqTotal) return;
+        state.nasdaqOffset += state.nasdaqLimit;
+        loadNasdaqSymbolsPage();
+      });
+    }
+    if (nasdaqSelectVisible) {
+      nasdaqSelectVisible.addEventListener('click', () => {
+        state.nasdaqCurrentSymbols.forEach((sym) => state.nasdaqSelected.add(sym));
+        renderNasdaqList();
+      });
+    }
+    if (nasdaqClearSelected) {
+      nasdaqClearSelected.addEventListener('click', () => {
+        state.nasdaqSelected.clear();
+        renderNasdaqList();
+      });
+    }
+    if (nasdaqApplyCsv) {
+      nasdaqApplyCsv.addEventListener('click', () => {
+        const csvEl = document.getElementById('nasdaq-csv');
+        if (!csvEl) return;
+        const symbols = parseCsvSymbols(csvEl.value);
+        state.nasdaqSelected = new Set(symbols);
+        syncNasdaqCsvFromSelection();
+        renderNasdaqList();
+        setNasdaqStatus(`applied ${symbols.length} symbol(s) from CSV`);
+      });
+    }
+    if (nasdaqCopyCsv) {
+      nasdaqCopyCsv.addEventListener('click', async () => {
+        const csvEl = document.getElementById('nasdaq-csv');
+        if (!csvEl) return;
+        try {
+          await navigator.clipboard.writeText(csvEl.value || '');
+          setNasdaqStatus('CSV copied to clipboard');
+        } catch (e) {
+          setNasdaqStatus('copy failed - clipboard unavailable', true);
+        }
+      });
+    }
+    if (nasdaqFillAdd) {
+      nasdaqFillAdd.addEventListener('click', () => {
+        const addInput = document.getElementById('add-ticker');
+        const first = Array.from(state.nasdaqSelected)[0] || '';
+        if (!addInput || !first) {
+          setNasdaqStatus('select at least one symbol first', true);
+          return;
+        }
+        addInput.value = first;
+        addInput.focus();
+        setNasdaqStatus(`filled ADD TICKER with ${first}`);
+      });
+    }
+    if (nasdaqAddWatchlist) {
+      nasdaqAddWatchlist.addEventListener('click', async () => {
+        const symbols = Array.from(state.nasdaqSelected);
+        if (!symbols.length) {
+          setNasdaqStatus('select at least one symbol', true);
+          return;
+        }
+
+        nasdaqAddWatchlist.disabled = true;
+        if (nasdaqReplaceWatchlist) nasdaqReplaceWatchlist.disabled = true;
+        try {
+          const { added, skipped, failed } = await addSymbolsToWatchlist(symbols, { replace: false });
+          setNasdaqStatus(`done: added ${added}, skipped ${skipped}, failed ${failed}`);
+        } finally {
+          nasdaqAddWatchlist.disabled = false;
+          if (nasdaqReplaceWatchlist) nasdaqReplaceWatchlist.disabled = false;
+        }
+      });
+    }
+
+    if (nasdaqReplaceWatchlist) {
+      nasdaqReplaceWatchlist.addEventListener('click', async () => {
+        const symbols = Array.from(state.nasdaqSelected);
+        if (!symbols.length) {
+          setNasdaqStatus('select at least one symbol', true);
+          return;
+        }
+        const confirmed = confirm(`Replace entire watchlist with ${symbols.length} selected symbol(s)?`);
+        if (!confirmed) return;
+
+        nasdaqReplaceWatchlist.disabled = true;
+        if (nasdaqAddWatchlist) nasdaqAddWatchlist.disabled = true;
+        try {
+          const { added, skipped, failed } = await addSymbolsToWatchlist(symbols, { replace: true });
+          setNasdaqStatus(`replaced watchlist: added ${added}, skipped ${skipped}, failed ${failed}`);
+        } catch (e) {
+          setNasdaqStatus(`replace failed: ${String(e)}`, true);
+        } finally {
+          nasdaqReplaceWatchlist.disabled = false;
+          if (nasdaqAddWatchlist) nasdaqAddWatchlist.disabled = false;
+        }
+      });
+    }
+
+    document.getElementById('remove-btn').addEventListener('click', async () => {
+      if (!state.selected) return;
+      if (!confirm(`Remove ${state.selected} from watchlist?`)) return;
+      await fetch(`${API}/api/watchlist/remove?ticker=${encodeURIComponent(state.selected)}`, { method: 'DELETE' });
+      delete state.analyses[state.selected];
+      state.checkedWatchlist.delete(state.selected);
+      clearSelectedTickerPanel();
+      await loadWatchlist();
+      await analyzeAll();
+    });
+
+    // ----------- AUTO-REFRESH --------------------------------------------
+    function startAutoRefresh() {
+      stopAutoRefresh();
+      const interval = parseInt(document.getElementById('refresh-interval').value, 10);
+      state.timer = setInterval(async () => {
+        await pollHealth();
+        await pollStackServicesHealth();
+        await pollOllamaReady();
+        await loadWatchlist();
+        const retrain = document.getElementById('auto-retrain').checked;
+        await analyzeAll({ retrain });
+        await refreshRunCycleLinks();
+        if (state.selected) {
+          // re-pull series quietly (no retrain — explicit RE-ANALYZE button only)
+          const j = await fetch(`${API}/api/data/series?ticker=${encodeURIComponent(state.selected)}&points=90`).then(r => r.json()).catch(()=>null);
+          if (j) renderChart(j);
+        }
+      }, interval);
+    }
+    function stopAutoRefresh() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+
+    document.getElementById('auto-refresh').addEventListener('change', (e) => {
+      e.target.checked ? startAutoRefresh() : stopAutoRefresh();
+    });
+    document.getElementById('refresh-interval').addEventListener('change', () => {
+      if (document.getElementById('auto-refresh').checked) startAutoRefresh();
+    });
+
+    // ----------- BOOT -----------------------------------------------------
+    (async function boot() {
+      initNasdaqUniverses();
+      initNasdaqLetters();
+      loadRetrainCycles();
+      renderRetrainCycles();
+      if (menuLinkPortfolio) {
+        const defaultSrc = menuLinkPortfolio.getAttribute('data-embed-src') || menuLinkPortfolio.getAttribute('href') || '';
+        const defaultTitle = menuLinkPortfolio.getAttribute('data-embed-title') || menuLinkPortfolio.textContent || 'PORTFOLIO';
+        openWorkspaceFrame(defaultSrc, defaultTitle, menuLinkPortfolio);
+      }
+      await pollHealth();
+      await pollStackServicesHealth();
+      await pollOllamaReady();
+      await fetchTradingGuardrails();
+      await loadWatchlist();
+      await refreshRunCycleLinks();
+      startMarketHoursTicker();
+      // First tick on boot uses the same retrain setting as auto-refresh
+      // so you start with freshly trained models, not stale cached ones.
+      await analyzeAll({ retrain: document.getElementById('auto-retrain').checked });
+      document.getElementById('auto-refresh').checked = true;
+      startAutoRefresh();
+    })();
+
+  })();
+  </script>
+</body>
+</html>

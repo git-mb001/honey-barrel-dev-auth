@@ -1,0 +1,19 @@
+{
+  "order_id": "none",
+  "order_status": "hold",
+  "symbol": "GOOG",
+  "submitted_at": "2026-09-09T18:09:39+02:00",
+  "action": "hold",
+  "executed_write": false,
+  "current_price": 327.06,
+  "final_qty": 0,
+  "target_notional": 0,
+  "confidence": 0.55,
+  "sizing_rationale": "sell signal downgraded to hold: no open position found for GOOG; no write tool executed",
+  "execution_mode": "direct_alpaca_fallback",
+  "financial_strategy": "HTMR‑Mini Strategy.md",
+  "financial_strategy_file": "HTMR‑Mini Strategy.md",
+  "financial_strategy_files": [
+    "HTMR‑Mini Strategy.md"
+  ]
+}

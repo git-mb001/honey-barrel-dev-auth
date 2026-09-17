@@ -1,0 +1,27 @@
+[Unit]
+Description=Honey Barrel Docker Compose Watchdog
+Documentation=https://docs.docker.com/compose/
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=me
+Group=me
+WorkingDirectory=/home/me/git-repo/honey-barrel-finale/workspace
+ExecStart=/usr/local/bin/docker-watchdog-v2.sh
+
+Restart=always
+RestartSec=10
+TimeoutStartSec=30
+TimeoutStopSec=30
+
+Environment=HOME=/home/me
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

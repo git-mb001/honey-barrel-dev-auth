@@ -1,0 +1,991 @@
+name: honey-barrel-stack
+
+## ------------------------------------------------
+## (c) 2026 Honey Barrel Labs
+## docker-compose.yml for the Honey Barrel project.
+## ------------------------------------------------
+
+x-common-env: &common-env
+  TZ: Europe/Warsaw
+
+# -----------------------------------------------------------------------------
+# Networks
+#   - frontend-net : publicly reachable (only openclaw is published)
+#   - backend-net  : internal, isolates ollama / postgres / trading-api and others
+#   - mcp-net      : internal, isolates hermes / mcp-toolbox
+# -----------------------------------------------------------------------------
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+  mcp-net:
+    driver: bridge
+    # Note: was originally `internal: true` for isolation, but Ollama needs
+    # outbound to registry.ollama.ai to pull models. Re-enable only after
+    # the model has been pulled if you really need to seal the network.
+
+# -----------------------------------------------------------------------------
+# Volumes
+# -----------------------------------------------------------------------------
+volumes:
+  #ollama_models:
+  pg_data:
+  hermes_data:
+    external: true
+    name: honey-barrel-stack_hermes_data
+  hermes_opt:
+    external: true
+    name: honey-barrel-stack_hermes_opt
+  #skill_data:
+  prometheus_data:
+    external: true
+    name: honey-barrel-stack_prometheus_data
+  grafana_data:
+    external: true
+    name: honey-barrel-stack_grafana_data
+
+# -----------------------------------------------------------------------------
+# Services
+# -----------------------------------------------------------------------------
+services:
+
+  # ---------- 1. PostgreSQL ---------------------------------------------------
+  #postgres:
+  #  image: postgres:16-alpine
+  #  restart: unless-stopped
+  #  container_name: "postgres"
+  #
+  #  environment:
+  #    POSTGRES_USER: ${POSTGRES_USER}
+  #    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  #    POSTGRES_DB: ${POSTGRES_DB}
+  #  volumes:
+  #    - pg_data:/var/lib/postgresql/data
+  #    - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+  #  networks: [backend-net]
+  #  healthcheck:
+  #    test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+  #    interval: 10s
+  #    timeout: 5s
+  #    retries: 5
+
+  # ---------- 2. Workspace (shared volume for development and debugging) ----------
+  workspace:
+    image: alpine:3.20
+
+    container_name: workspace
+    restart: unless-stopped
+
+    working_dir: /workspace
+
+    command: tail -f /dev/null
+
+    volumes:
+      - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+
+    environment:
+      MCP_WORKSPACE: /workspace
+      WORKSPACE_DIR: /workspace
+
+    networks:
+      - backend-net
+    
+    healthcheck:
+      test: ["CMD-SHELL", "test -d /workspace && test -r /workspace || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ---------- 2. Ollama (no-GPU) -------------------------------------------------
+  #ollama:
+  #  image: ollama/ollama:latest
+  #  ports:
+  #    - "11434:11434"
+  #  mem_limit: "8g"
+  #  cpus: "4.0"
+  #  restart: unless-stopped
+  #  environment:
+  #    <<: *common-env
+  #    OLLAMA_KEEP_ALIVE: 24h
+  #    OLLAMA_NUM_PARALLEL: 1
+  #    OLLAMA_MAX_QUEUE: 1024
+  #    OLLAMA_BASE_URL: http://ollama:11434
+  #  ulimits:
+  #    memlock:
+  #      soft: -1
+  #      hard: -1
+  #  volumes:
+  #    - ollama_models:/root/.ollama
+  #  networks: [backend-net]
+  #  healthcheck:
+  #    disable: true
+  #    # test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+  #    # test: ["CMD-SHELL", "wget -qO- http://localhost:11434/api/tags || exit 1"]
+  #    # interval: 10s
+  #    # timeout: 5s
+  #    # retries: 20
+  #    # start_period: 30s
+
+  # ---------- 3. One-shot model puller ---------------------------------------
+  # Runs once, pulls the configured model into the shared ollama volume, then exits.
+  #model-puller:
+  #  image: ollama/ollama:latest
+  #  depends_on:
+  #    ollama:
+  #      condition: service_started
+  #  environment:
+  #    OLLAMA_HOST: http://ollama:11434
+  #  entrypoint: ["/bin/sh", "-c"]
+  #  command: ["ollama pull ${OLLAMA_MODEL:-batiai/gemma4-e4b:q4}"]
+  #  networks: [backend-net]
+  #  restart: "no"
+
+  # ---------- 4. Python backend (Trading212 bridge) --------------------------
+  #trading-api:
+  #  build:
+  #    context: ./trading-api
+  #    dockerfile: Dockerfile
+  #  restart: unless-stopped
+  #  container_name: "trading-api"
+  #
+  #  environment:
+  #    # --- Trading212 ---
+  #    T212_MODE: ${T212_MODE:-demo}                      # demo | live
+  #    T212_API_KEY: ${T212_API_KEY}
+  #    T212_API_SECRET: ${T212_API_SECRET}
+  #    # --- Ollama ---
+  #    OLLAMA_HOST: http://ollama:11434
+  #    OLLAMA_BASE_URL: http://ollama:11434
+  #    OLLAMA_MODEL: ${OLLAMA_MODEL:-batiai/gemma4-e4b:q4}
+  #    # --- DB ---
+  #    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  #    # --- Safety caps ---
+  #    MAX_ORDERS_PER_DAY: ${MAX_ORDERS_PER_DAY:-5}
+  #    MAX_NOTIONAL_EUR:   ${MAX_NOTIONAL_EUR:-200}
+  #    AUTO_EXECUTE:       ${AUTO_EXECUTE:-false}
+  #  depends_on:
+  #    postgres:
+  #      condition: service_healthy
+  #  networks:
+  #    - backend-net
+  #    - frontend-net          # so openclaw can reach it
+  #  ports:
+  #    # Bound to loopback only — for direct API access and the /admin dashboard.
+  #    # In production, remove this line so trading-api is reachable solely through openclaw.
+  #    - "127.0.0.1:18000:8000"
+  #  healthcheck:
+  #    test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/healthz"]
+  #    interval: 15s
+  #    timeout: 5s
+  #    retries: 5
+
+  # ---------- 5. Investment Analyst API (ML stock predictions) Its actualy MCP ----------------
+  investment-analyst-api:
+    build:
+      context: ./investment-analyst-api
+      dockerfile: Dockerfile
+
+    mem_limit: "2g"
+    memswap_limit: "2g"
+    cpus: "4.0"
+
+    container_name: "investment-analyst-api"
+    restart: unless-stopped
+
+    environment:
+      <<: *common-env
+      API_HOST: "0.0.0.0"
+      API_PORT: "8001"
+      DEBUG: "false"
+      LOOKBACK_DAYS: "${LOOKBACK_DAYS:-90}"
+      MODEL_ALGORITHM: "${MODEL_ALGORITHM:-xgboost}"
+      TRAIN_TEST_SPLIT: "${TRAIN_TEST_SPLIT:-0.8}"
+      MIN_DATA_POINTS: "${MIN_DATA_POINTS:-30}"
+      TECH_SMA_MID_WINDOW: "${TECH_SMA_MID_WINDOW:-20}"
+      TECH_SMA_LONG_WINDOW: "${TECH_SMA_LONG_WINDOW:-50}"
+      TECH_RSI_PERIOD: "${TECH_RSI_PERIOD:-14}"
+      TECH_MACD_FAST: "${TECH_MACD_FAST:-12}"
+      TECH_MACD_SLOW: "${TECH_MACD_SLOW:-26}"
+      TECH_MACD_SIGNAL: "${TECH_MACD_SIGNAL:-9}"
+      TECH_BB_STD_MULTIPLIER: "${TECH_BB_STD_MULTIPLIER:-2.0}"
+      LABEL_PREDICTION_DAYS: "${LABEL_PREDICTION_DAYS:-1}"
+      LABEL_BUY_THRESHOLD: "${LABEL_BUY_THRESHOLD:-0.02}"
+      LABEL_SELL_THRESHOLD: "${LABEL_SELL_THRESHOLD:--0.02}"
+      FEATURE_INCLUDE_PE_RATIO: "${FEATURE_INCLUDE_PE_RATIO:-true}"
+      FEATURE_INCLUDE_DIVIDEND_YIELD: "${FEATURE_INCLUDE_DIVIDEND_YIELD:-true}"
+      DEMO_MODE: "false"
+      UI_VERSION: "${UI_VERSION:-v0.1.2 (BETA)}"
+      CRONTAB_DEFAULT_USER: "${CRONTAB_DEFAULT_USER:-me}"
+      CRONTAB_SNAPSHOT_USERS: "${CRONTAB_SNAPSHOT_USERS:-me}"
+      CRON_SNAPSHOT_FILE: "/workspace/reports/.cron_state/crontab_${CRONTAB_DEFAULT_USER:-me}.txt"
+      YAHOO_CACHE_HOURS: "24"
+      STACK_ENV_FILE: "/workspace/.env"
+      DOCKER_SOCKET_PATH: "/var/run/docker.sock"
+      ALPACA_MCP_CONTAINER_NAME: "alpaca-mcp"
+      PROVIDER: "${PROVIDER:-custom}"
+      OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-localhost}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://localhost/18001}" 
+
+    volumes:
+      - ./investment-analyst-data/cache:/data/cache
+      - ./investment-analyst-data/models:/data/models
+      - ./.env:/workspace/.env
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "${OLLAMA_BASE_IP}:host-gateway"
+
+    networks:
+      - backend-net
+      - frontend-net          # so openclaw can reach it
+
+    ports:
+      # Bound to loopback only — for direct API access and debugging.
+      - "127.0.0.1:18001:8001"
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ---------- 6. OpenClaw (coollabsio fully-dockerised fork) -----------------
+  #openclaw:
+  #  image: ghcr.io/coollabsio/openclaw:2026.5.7
+  #
+  #  mem_limit: "2g"
+  #  cpus: "2.0"
+  #  pids_limit: "4096"
+  #
+  #  container_name: "openclaw"
+  #  restart: "unless-stopped"
+  #
+  # environment:
+  #    <<: *common-env
+  #    # Keep `openclaw setup --wizard` config/state on the persistent mount.
+  #    OPENCLAW_STATE_DIR: "/root/.openclaw"
+  #    OPENCLAW_CONFIG_PATH: "/root/.openclaw/openclaw.json"
+  #    # Ollama runs externally on Windows 11 host; the IP is sourced from .env
+  #    OLLAMA_BASE_URL: "http://${OLLAMA_BASE_IP}:11434"
+  #    OPENCLAW_PRIMARY_MODEL: "ollama/${OLLAMA_MODEL:-gemma4-hermes:latest}"
+  #    OPENCLAW_GATEWAY_CONTROLUI_DANGEROUSLYDISABLEDEVICEAUTH: "true"
+  #    OPENCLAW_DEVICE_ID: "openclaw-single-node"
+  #    HERMES_BASE_URL: "http://127.0.0.1:8642"
+  #    OPENCLAW_SKILLS_DIR: "/root/.openclaw/skills"
+  #
+  #    OPENCLAW_GATEWAY_ALLOW_FROM: "*"
+  #    OPENCLAW_GATEWAY_DM_POLICY: "allowlist"
+  #    OPENCLAW_GATEWAY_CONTROLUI_ALLOWEDORIGINS: "*"
+  #    OPENCLAW_GATEWAY_BIND: "0.0.0.0"
+  #    OPENCLAW_LOG_LEVEL: "error"
+  #    AUTH_USERNAME: "admin"
+  #    AUTH_PASSWORD: "${OPENCLAW_SECRET}"
+  #    OPENCLAW_GATEWAY_TOKEN: "${OPENCLAW_SECRET}"
+  #    OPENCLAW_ALLOWED_ORIGINS: "http://localhost:3030,http://127.0.0.1:3030,http://localhost:18789,http://127.0.0.1:18789,http://localhost:18000"
+  #    # TRADING_API_URL: "http://trading-api:8000"          # re-enable when trading-api is restored
+  #    INVESTMENT_ANALYST_API_URL: "http://investment-analyst-api:8001"
+  #    # LLM_PROXY_URL:   "http://trading-api:8000/api/llm"  # re-enable when trading-api is restored
+  #
+  #  volumes:
+  #    - ./openclaw-data:/data
+  #    - ./openclaw-config:/root/.openclaw
+  #    - ./openclaw-skills:/root/.openclaw/skills
+  #    - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+  #
+  #  ports:
+  #    - "3030:8080"
+  #    - "127.0.0.1:18789:18789"
+  #
+  #  extra_hosts:
+  #    # nginx in the coollabsio image references an `upstream browser` block
+  #    # for the optional kasmweb/chrome sidecar and refuses to start unless
+  #    # that hostname resolves. Pin it to 127.0.0.1 — connections fail safely
+  #    # if any code path ever asks for the browser tool (we don't use it).
+  #    - "browser:127.0.0.1"
+  #    # Route the Windows 11 Ollama host LAN IP via the Docker host-gateway,
+  #    # same trick used by `hermes`. Required because the internal `ollama`
+  #    # service is decommissioned and we point to http://${OLLAMA_BASE_IP}:11434.
+  #    - "${OLLAMA_BASE_IP}:host-gateway"
+  #
+  #  networks:
+  #    - frontend-net
+  #    - backend-net
+  #
+  #  healthcheck:
+  #    test: ["CMD", "curl", "-fsS", "http://localhost:18789/health"]
+  #    interval: 15s
+  #    timeout: 5s
+  #    retries: 5
+  #    start_period: 30s
+
+  # ---------- 7. Hermes -------------------------------------------------------
+  hermes:
+    build:
+      context: ./hermes
+      dockerfile: Dockerfile
+
+    mem_limit: "8g"
+    memswap_limit: "8g"
+    cpus: "8"
+
+    pids_limit: "0"
+    ulimits:
+      nproc: "8192"
+      nofile:
+        soft: "65535"
+        hard: "65535"
+
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+
+    privileged: true
+    container_name: "hermes"
+    restart: "unless-stopped"
+
+    # NOTE: The container's foreground/CMD process used to be the
+    # interactive `hermes` chat TUI (the default when no command is
+    # given), with tty/stdin_open enabled so it could be attached to.
+    # That TUI has a known prompt_toolkit bug ("Return value already
+    # set. Application.exit() failed.") that crashes its event loop
+    # intermittently, which took down the whole container (full
+    # restart cycle) whenever it happened — with no relation to any
+    # actual user input. All cron-driven trading invokes Hermes via an
+    # isolated `docker exec hermes ... hermes --oneshot "..."`
+    # subprocess (see daily_investment_watchlist_report_generator.sh),
+    # NOT this main TUI, so the TUI isn't needed for trading at all.
+    # Keep the container alive with a stable no-op command instead so
+    # the buggy interactive TUI never runs unattended and can no
+    # longer crash-loop the container. The s6-managed dashboard/
+    # hermes-metrics services and `docker exec ... hermes --oneshot`
+    # both keep working unaffected, since they don't depend on CMD.
+    command: ["sleep", "infinity"]
+
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      - hermes_data:/opt/data
+      - hermes_opt:/opt/hermes
+      - /home/me/git-repo/honey-barrel-finale/workspace/hermes/skills:/opt/data/skills
+      - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    environment:
+      <<: *common-env
+      PYTHONPATH: "/opt/hermes/.venv/bin/"
+      PATH: "/opt/hermes/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      #VIRTUAL_ENV: "/opt/hermes/.venv"
+      EDITOR: "vim"
+      GOMAXPROCS: "4"
+      GOGC: "75"
+      GOMEMLIMIT: "4GiB"
+      S6_LOGGING: "1"
+      S6_KEEP_ENV: "1"
+      GITHUB_TOKEN: "${GITHUB_TOKEN}"
+      # Persist Hermes' entire home directory (config.yaml, credentials,
+      # sessions, memories, hooks, logs) onto the `hermes_data` named volume
+      # mounted at /opt/data below. Without this, `hermes mcp add ...` writes
+      # to /root/config.yaml which is wiped on every container recreate.
+      HOME: "/opt/data"
+      HERMES_HOME: "/opt/data"
+      HERMES_SKILLS_DIR: "/opt/data/skills"
+      HOST_UID: "${HOST_UID:-10001}"
+      HOST_GID: "${HOST_GID:-10001}"  
+      HERMES_FIX_WORKSPACE_OWNERSHIP: "false"
+      SKILLS_ENABLED: "true"
+      MAX_MESSAGES: "50"
+      MAX_TOKENS: "8192"
+      MAX_RETRIES: "3"
+      MAX_CONTEXT_TOKENS: "65536"
+      TOOL_RESULT_MAX_LENGTH: "20000"
+      HERMES_TOOL_CONCURRENCY: "3"
+      MAX_TOOL_CALLS_PER_STEP: "5"
+      MAX_AGENT_STEPS: "60"
+      HERMES_MAX_ITERATIONS: "100"
+      MAX_CONCURRENT_LLM_REQUESTS: "2"
+      ENABLE_TOOL_CALLING: "true"
+      ENABLE_PARALLEL_TOOL_CALLS: "true"
+      STREAMING: "true"
+      VERBOSE: "false"
+      AUXILIARY_COMPRESSION: "true"
+      REPAIR_MESSAGE_STRUCTURE: "true"
+      DOCKER_HOST: "unix:///var/run/docker.sock"
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: "0.0.0.0"
+      API_SERVER_PORT: "8642"
+      API_SERVER_KEY: "dev-local-key-change-me"
+      API_SERVER_CORS_ORIGINS: "*"
+      WORKSPACE_DIR: "/workspace"
+      HERMES_WORKSPACE: "/workspace"
+      # Force terminal to run locally inside this container (not in a sandbox
+      # Docker container). Without this, Hermes spins up a separate container
+      # that has no access to /workspace volume or docker socket.
+      TERMINAL_ENV: "local"
+      TERMINAL_CWD: "/workspace"
+      HERMES_GATEWAY_DASHBOARD_INSECURE: "1"
+      HERMES_GATEWAY_ALLOW_INSECURE: "1"
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: "${HERMES_DASHBOARD_BASIC_AUTH_USERNAME:-admin}"
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: "${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:-${OPENCLAW_SECRET}}"
+      HERMES_DISABLE_HALLUCINATED_TOOLS: "true"
+      HERMES_SKILLS_EXTERNAL_DIRS: "/opt/hermes/skills, /opt/hermes/optional-skills"
+      HERMES_ENVIRONMENT_HINT: "You have 4 MCP servers connected: analyst, alpaca, workspace, \
+          terminal. RULES: 1. ALWAYS use MCP tools directly. Never simulate outputs. \
+          2. NEVER use python or terminal to emulate MCP functionality. 3. workspace MCP is the \ 
+          ONLY persistent state system. STATE: - workspace MCP stores watchlists, reports, cron \
+          history, and cached results. - All other MCP servers are stateless. WATCHLIST: - All \ 
+          modifications MUST go through analyst MCP: watchlist_add, watchlist_remove, watchlist_get, \
+          watchlist_snapshot. EXECUTION: - alpaca MCP is execution-only. - Requires explicit flag: \
+          In live mode, Alpaca write calls require X-Confirm: true. OBSERVABILITY: - All MCP calls must be logged into workspace MCP \
+          with metadata: tool, payload, result_summary, latency. FAILURE MODE: - If MCP call fails, \
+          return error state. Do not hallucinate results. WORKSPACE: - Use workspace MCP as \
+          /workspace logical namespace for: state, reports, cron outputs, and skill artifacts."
+          
+      HERMES_TOOL_TIMEOUT: "120"  # 2-min
+      HERMES_MCP_PARALLEL: "true"
+      HERMES_MCP_SERVERS: "workspace=http://workspace-mcp:3001/mcp,alpaca=http://alpaca-mcp:3001/mcp,analyst=http://investment-analyst-api:8001/mcp,terminal=http://stdio-terminal:3002/mcp"
+      MCP_SERVERS: "workspace=http://workspace-mcp:3001/mcp,alpaca=http://alpaca-mcp:3001/mcp,analyst=http://investment-analyst-api:8001/mcp,terminal=http://stdio-terminal:3002/mcp"
+      MCP_TOOLBOX_URL: "http://mcp-toolbox:3001"
+      #MCP_GATEWAY_URL: "http://mcp-gateway:3002"
+      MCP_ALPACA_URL: "http://alpaca-mcp:3001"
+      MCP_ANALYST_URL: "http://investment-analyst-api:8001"
+      MCP_WORKSPACE_URL: "http://workspace-mcp:3001"
+      MCP_TERMINAL_URL: "http://stdio-terminal:3002"
+      MCP_FILESYSTEM_CMD: "npx -y @modelcontextprotocol/server-filesystem /workspace"
+      MCP_TERMINAL_CMD: "node /opt/hermes/mcp-terminal-stdio.js"
+      HOSTNAME: "hermes-honey-barrel"
+      GATEWAY_ALLOW_ALL_USERS: "true"
+      TELEGRAM_ALLOWED_USERS: "hermes_mbednarski_bot"
+      OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-localhost}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11435}"
+      # Pin the model Hermes asks Ollama for. `HERMES_INFERENCE_MODEL` is the
+      # documented Hermes runtime override; `OLLAMA_MODEL` is kept for any
+      # internal helper that reads the bare ollama-style name. Mirrors the
+      # `OPENCLAW_PRIMARY_MODEL` pattern used above.
+      PROVIDER: "${PROVIDER:-custom}"
+      HERMES_INFERENCE_MODEL: "ollama/${OLLAMA_MODEL:-gemma4-hermes:latest}"
+      OLLAMA_MODEL: "${OLLAMA_MODEL:-gemma4-hermes:latest}"
+      HERMES_LOG_LEVEL: "ERROR"
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "${OLLAMA_BASE_IP}:host-gateway"   # for reaching openclaw at host.docker.internal:3030 from hermes
+
+    ports:
+      - "8642:8642"   # gateway API
+      - "9119:9119"   # dashboard (only reached when HERMES_DASHBOARD=1)
+      - "9106:9106"   # Prometheus /metrics sidecar
+
+    depends_on:
+      #- ollama-loopback-proxy
+      - mcp-toolbox
+      - stdio-terminal
+      - workspace
+      - workspace-mcp
+      - alpaca-mcp
+      #- mcp-gateway
+      #- filesystem-mcp
+      #- git-mcp
+      #- terminal-mcp
+
+    networks:
+      - backend-net
+      - mcp-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9119/health"]
+      interval: 30s
+      timeout: 20s
+      retries: 5
+      start_period: 240s
+
+  # ---------- 8. MCP Toolbox (example custom MCP server) ----------------------
+  mcp-toolbox:
+      build:
+        context: ./mcp-toolbox
+        dockerfile: Dockerfile
+
+      container_name: mcp-toolbox
+      restart: unless-stopped
+
+      volumes:
+        - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+
+      environment:
+        <<: *common-env
+        MCP_WORKSPACE: /workspace
+        WORKSPACE_DIR: /workspace
+
+      ports:
+        - "3006:3001"
+
+      networks:
+        - backend-net
+        - mcp-net
+
+      depends_on:
+        - workspace
+
+      healthcheck:
+        test: ["CMD", "curl", "-fsS", "http://mcp-toolbox:3001/health"]
+        interval: 10s
+        timeout: 10s
+        retries: 10
+
+  # ---------- 9. MCP Filesystem (example MCP server for file storage) --------------------
+  #filesystem-mcp:
+  #  build:
+  #    context: ./mcp-services/filesystem
+  #    dockerfile: Dockerfile
+  #
+  #  container_name: filesystem-mcp
+  #  restart: unless-stopped
+  #
+  #  working_dir: /app
+  #
+  #  volumes:
+  #    - workspace_data:/workspace
+  #    - ./mcp-services/filesystem:/app
+  #    - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+  #
+  #  environment:
+  #    <<: *common-env
+  #    WORKSPACE_ROOT: /workspace
+  #
+  #  networks:
+  #    - backend-net
+  #    - mcp-net
+
+  # ------------ 10. MCP Terminal (shell execution via HTTP MCP) -----------------------------------
+  stdio-terminal:
+    build:
+      context: ./stdio-terminal
+      dockerfile: Dockerfile
+
+    container_name: stdio-terminal
+    restart: unless-stopped
+
+    environment:
+      <<: *common-env
+      MCP_WORKSPACE: /workspace
+      WORKSPACE_DIR: /workspace
+      PORT: "3002"
+      DOCKER_HOST: "unix:///var/run/docker.sock"
+
+    volumes:
+      - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    networks:
+      - backend-net
+      - mcp-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+    # ---------- 11. (Optional) MCP Compliance Validator (example MCP server for validating tool calls against a JSON schema) --------------------
+  #mcp-validator:
+  #  build:
+  #    context: ./mcp-validator
+  #    dockerfile: Dockerfile
+  #
+  #  container_name: mcp-validator
+  #  restart: unless-stopped
+  #
+  #  working_dir: /app
+  #
+  #  volumes:
+  #    - ./mcp-validator:/app
+  #
+  #  command: >
+  #    sh -c "npm install express node-fetch &&
+  #           MCP_URL=http://mcp-toolbox:3001 node mcp-compliance-validator.js"
+  #
+  #  environment:
+  #    MCP_URL: http://mcp-toolbox:3001
+  #
+  #  depends_on:
+  #    - mcp-toolbox
+  #
+  #  networks:
+  #  - backend-net
+  #  - mcp-net
+
+  # ---------- 12. MCP workspace (agent-ready workspace filesystem layer) --------------------
+  workspace-mcp:
+    build:
+      context: ./workspace-mcp
+      dockerfile: Dockerfile
+
+    privileged: true
+    container_name: workspace-mcp
+    restart: unless-stopped
+
+    stdin_open: true
+    tty: true
+
+    volumes:
+      - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+
+    environment:
+      <<: *common-env
+      MCP_WORKSPACE: /workspace
+      WORKSPACE_DIR: /workspace
+      LOG_LEVEL: "debug"
+
+    ports:
+        - 3002:3001
+
+    networks:
+      - backend-net
+      - mcp-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------- 13. MCP Alpaca (Trading + Market Data v2 — US equities) --------
+  alpaca-mcp:
+    build:
+      context: ./alpaca-mcp
+      dockerfile: Dockerfile
+
+    mem_limit: "2g"
+    memswap_limit: "2g"
+    cpus: "4.0"
+
+    container_name: alpaca-mcp
+    restart: unless-stopped
+
+    environment:
+      <<: *common-env
+      ALPACA_API_KEY_ID: ${ALPACA_API_KEY_ID}
+      ALPACA_API_SECRET_KEY: ${ALPACA_API_SECRET_KEY}
+      ALPACA_MODE: ${ALPACA_MODE:-paper}
+      MAX_ORDERS_PER_DAY: ${MAX_ORDERS_PER_DAY:-5}
+      MAX_NOTIONAL_USD: ${MAX_NOTIONAL_USD:-50}
+      MAX_NOTIONAL_PER_ORDER_USD: ${MAX_NOTIONAL_PER_ORDER_USD:-25}
+      BASE_NOTIONAL_PER_TRADE_USD: ${BASE_NOTIONAL_PER_TRADE_USD:-25}
+      BUY_CONFIDENCE_THRESHOLD: ${BUY_CONFIDENCE_THRESHOLD:-0.60}
+      SELL_CONFIDENCE_THRESHOLD: ${SELL_CONFIDENCE_THRESHOLD:-0.60}
+      MAX_NOTIONAL_PER_SYMBOL_USD: ${MAX_NOTIONAL_PER_SYMBOL_USD:-100}
+      MIN_TRADE_QTY: ${MIN_TRADE_QTY:-0.01}
+      QTY_STEP: ${QTY_STEP:-0.01}
+      AUTO_EXECUTE: ${AUTO_EXECUTE:-false}
+      LOG_LEVEL: DEBUG
+
+    ports:
+        - 3003:3001
+
+    networks:
+      - backend-net
+      - mcp-net
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ---------- 14. MCP Gateway ---------------------------------------------
+  #mcp-gateway:
+  #  build:
+  #    context: ./mcp-gateway
+  #    dockerfile: Dockerfile
+  #
+  #  container_name: mcp-gateway
+  #  restart: unless-stopped
+  #
+  #  volumes:
+  #    - ./mcp-gateway:/app
+  #    - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+  #    - workspace_data:/workspace
+  #
+  #  environment:
+  #    <<: *common-env
+  #    WORKSPACE_DIR: /workspace
+  #    WORKSPACE_ROOT: /workspace
+  #
+  #  networks:
+  #    - backend-net
+  #    - mcp-net
+  #
+  #  depends_on:
+  #    - workspace
+  #    - filesystem-mcp
+  #    - terminal-mcp
+  #    - git-mcp
+  #
+  #  ports:
+  #    - 3005:3002
+  #
+  #  healthcheck:
+  #    test: ["CMD", "curl", "-fsS", "http://mcp-gateway:3002/health"]
+  #    interval: 10s
+  #    timeout: 10s
+  #    retries: 10
+  #    start_period: 10s
+
+  # ---------- 15. MCP Terminal (example MCP server for terminal) --------------------
+  #terminal-mcp:
+  #  build:
+  #    context: ./mcp-services/terminal
+  #    dockerfile: Dockerfile
+  #
+  #  container_name: terminal-mcp
+  #  restart: unless-stopped
+  #
+  #  volumes:
+  #    - workspace_data:/workspace
+  #    - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+  #    - ./mcp-services/terminal:/app
+  #
+  #  environment:
+  #    <<: *common-env
+  #    WORKSPACE_ROOT: /workspace
+  #
+  #  networks:
+  #    - backend-net
+  #    - mcp-net
+
+  # ---------- 16. MCP Git (example MCP server for git operations) --------------------
+  #git-mcp:
+  #  build:
+  #    context: ./mcp-services/git
+  #    dockerfile: Dockerfile
+  #
+  #  container_name: git-mcp
+  #  restart: unless-stopped
+  #
+  #  volumes:
+  #    - workspace_data:/workspace
+  #    - /home/me/git-repo/honey-barrel-finale/workspace:/workspace
+  #    - ./mcp-services/git:/app
+  #
+  #  environment:
+  #    <<: *common-env
+  #
+  #  networks:
+  #    - backend-net
+  #    - mcp-net
+
+  # ---------- 17. Prometheus + Grafana + Node Exporter - cAdvisor + DCGM Exporter --------------------
+  
+#  prometheus:
+#    image: prom/prometheus:latest
+#    container_name: prometheus
+#
+#    restart: unless-stopped
+#
+#    volumes:
+#      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+#      - prometheus_data:/prometheus
+#
+#    command:
+#      - "--config.file=/etc/prometheus/prometheus.yml"
+#      - "--storage.tsdb.path=/prometheus"
+#      - "--web.enable-lifecycle"
+#
+#    ports:
+#      - "9090:9090"
+#
+#    environment:
+#      <<: *common-env
+#
+#    networks:
+#      - backend-net
+#
+#  grafana:
+#    image: grafana/grafana:latest
+#    container_name: grafana
+#
+#    restart: unless-stopped
+#
+#    ports:
+#      - "3000:3000"
+#
+#    environment:
+#      <<: *common-env
+#      GF_SECURITY_ADMIN_USER: admin
+#      GF_SECURITY_ADMIN_PASSWORD: admin
+#      GF_USERS_ALLOW_SIGN_UP: "false"
+#
+#    volumes:
+#      - grafana_data:/var/lib/grafana
+#      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+#      - ./monitoring/dashboards:/etc/grafana/dashboards:ro
+#
+#    depends_on:
+#      - prometheus
+#
+#    networks:
+#      - backend-net
+#
+#  node-exporter:
+#    image: prom/node-exporter:latest
+#    container_name: node-exporter
+#    restart: unless-stopped
+#
+#    ports:
+#      - "9100:9100"
+#
+#    environment:
+#      <<: *common-env
+#
+#    volumes:
+#      - /proc:/host/proc:ro
+#      - /sys:/host/sys:ro
+#      - /:/rootfs:ro
+#
+#    command:
+#      - '--path.procfs=/host/proc'
+#      - '--path.sysfs=/host/sys'
+#      - '--path.rootfs=/rootfs'
+#
+#    networks:
+#      - backend-net
+#
+#  cadvisor:
+#    image: gcr.io/cadvisor/cadvisor:latest
+#    container_name: cadvisor
+#    restart: unless-stopped
+#    ports:
+#      - "8080:8080"
+#
+#    volumes:
+#      - /:/rootfs:ro
+#      - /var/run:/var/run:ro
+#      - /sys:/sys:ro
+#      - /var/lib/docker/:/var/lib/docker:ro
+#      - /dev/disk/:/dev/disk:ro
+#
+#    privileged: true
+#
+#    environment:
+#      <<: *common-env
+#
+#    networks:
+#      - backend-net 
+#
+#  dcgm-exporter:
+#    image: nvcr.io/nvidia/k8s/dcgm-exporter:latest
+#    container_name: dcgm-exporter
+#    restart: unless-stopped
+#    ports:
+#      - "9400:9400"
+#    deploy:
+#      resources:
+#        reservations:
+#          devices:
+#            - capabilities: [gpu]
+#    environment:
+#      <<: *common-env
+#      DCGM_EXPORTER_LISTEN: ":9400"
+#
+#    cap_add:
+#      - SYS_ADMIN
+#
+#    networks:
+#      - backend-net 
+#
+#
+#  hermes-exporter:
+#    build:
+#      context: ./hermes-exporter
+#    container_name: hermes-exporter
+#    restart: unless-stopped
+#    ports:
+#      - "9105:9105"
+#    depends_on:
+#      - hermes
+#
+#    environment:
+#      <<: *common-env
+#
+#    networks:
+#      - backend-net
+#
+#  ollama-exporter:
+#    build:
+#      context: ./monitoring/ollama-exporter
+#    container_name: ollama-exporter
+#    restart: unless-stopped
+#
+#    ports:
+#      - "9110:9110"
+#
+#    environment:
+#      <<: *common-env
+#      OLLAMA_BASE_URL: "http://${OLLAMA_BASE_IP}:11434"
+#      EXPORTER_PORT: "9110"
+#      SCRAPE_INTERVAL: "15"
+#
+#    extra_hosts:
+#      - "${OLLAMA_BASE_IP}:host-gateway"
+#
+#    networks:
+#      - backend-net
+#
+#  alpaca-exporter:
+#    build:
+#      context: ./monitoring/alpaca-exporter
+#    container_name: alpaca-exporter
+#    restart: unless-stopped
+#
+#    ports:
+#      - "9111:9111"
+#
+#    environment:
+#      <<: *common-env
+#      ANALYST_URL: "http://investment-analyst-api:8001"
+#      EXPORTER_PORT: "9111"
+#      SCRAPE_INTERVAL: "20"
+#
+#    depends_on:
+#      - investment-analyst-api
+#
+#    networks:
+#      - backend-net
+#
+# ---------- 2a. Ollama loopback proxy ---------------------------------------
+# Linux fallback: if host Ollama listens only on 127.0.0.1:11434, containers
+# cannot reach it directly. This host-network proxy exposes host:11435 and
+# forwards to host loopback 127.0.0.1:11434.
+#ollama-loopback-proxy:
+#  image: alpine/socat:1.8.0.1
+#  container_name: "ollama-loopback-proxy"
+#  restart: unless-stopped
+#  network_mode: host
+#  command:
+#    - "TCP-LISTEN:11435,fork,reuseaddr,bind=0.0.0.0"
+#    - "TCP:127.0.0.1:11434"
+#  
+# ---------- lazydocker ------------------------------------------------------
+#lazydocker:
+#  build:
+#    context: https://github.com/jesseduffield/lazydocker.git
+#    args:
+#      BASE_IMAGE_BUILDER: golang
+#      GOARCH: amd64
+#      GOARM:
+#  image: lazyteam/lazydocker
+#  container_name: lazydocker
+#  stdin_open: true
+#  tty: true
+#  
+#  volumes:
+#    - /var/run/docker.sock:/var/run/docker.sock
+#    - ./config:/.config/jesseduffield/lazydocker

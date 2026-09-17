@@ -1,0 +1,15 @@
+SHELL=/bin/bash
+CRON_TZ=Europe/Warsaw
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Honey Barrel watchlist cron schedule for user: me
+# 30 symbols, each on weekdays during 15:30-22:00 using Watchlist Rotator script.
+# NOTE: This is the non-staggered "every-1-minute" version.
+# The staggered-offset version is available as an alternative to spread jobs across the hour and reduce burst overlap.
+
+# Launcher sam odrzuci wszystkie wywołania przed 15:30
+* 15-22 * * 1-5 /home/me/git-repo/honey-barrel-finale/workspace/scripts/watchlist_rotator_30tickers.sh
+
+# Ten launcher wywoływany jest co godzine od 16.00-22.00
+0 16-22 * * 1-5 cd /home/me/git-repo/honey-barrel-finale/workspace && /home/me/git-repo/honey-barrel-finale/workspace/scripts/hourly_watchlist_runtime_report.sh --run-now >> /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/cron_hourly_watchlist_runtime.log 2>&1 # Hourly Watchlist Runtime Report
+
