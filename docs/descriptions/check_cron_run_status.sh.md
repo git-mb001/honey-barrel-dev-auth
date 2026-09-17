@@ -32,7 +32,7 @@ Optional env vars:
 Example:
 
 ```bash
-LINK_DIR=/home/me/git-repo/honey-barrel-finale/workspace/reports \
+LINK_DIR=/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports \
   ./scripts/check_cron_run_status.sh 30 --only-active
 ```
 

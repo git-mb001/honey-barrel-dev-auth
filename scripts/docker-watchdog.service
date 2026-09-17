@@ -9,8 +9,8 @@ Wants=network-online.target
 Type=simple
 User=me
 Group=me
-WorkingDirectory=/home/me/git-repo/honey-barrel-finale/workspace
-ExecStart=/usr/local/bin/docker-watchdog-v2.sh
+WorkingDirectory=/home/me/HoneyBarrel/honey-barrel-dev/workspace
+ExecStart=/usr/local/bin/docker_watchdog-v2.sh
 
 Restart=always
 RestartSec=10

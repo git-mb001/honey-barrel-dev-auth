@@ -256,15 +256,15 @@ docker exec hermes sh -lc 'if command -v hermes >/dev/null 2>&1; then hermes mcp
 ```
 
 ```bash
-tail -100 /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.log | grep -E "X-Confirm|confirmation|order_id|error|success" | tail -50
+tail -100 /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.log | grep -E "X-Confirm|confirmation|order_id|error|success" | tail -50
 ```
 
 ```bash
-for i in 1 2 3 4 5; do pid=$(cat /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.lock.d/slot_$i.pid 2>/dev/null); echo "Slot $i: PID=$pid - $(ps -p $pid -o state= 2>/dev/null || echo 'DEAD')"; done
+for i in 1 2 3 4 5; do pid=$(cat /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.lock.d/slot_$i.pid 2>/dev/null); echo "Slot $i: PID=$pid - $(ps -p $pid -o state= 2>/dev/null || echo 'DEAD')"; done
 ```
 
 ```bash
-tail -100 $(ls -t /home/me/git-repo/honey-barrel-finale/workspace/reports/.cron_state/run_*.log 2>/dev/null | head -1) && echo "---REPORTS---" && ls -lt /home/me/git-repo/honey-barrel-finale/workspace/reports/*.json 2>/dev/null | head -3
+tail -100 $(ls -t /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/run_*.log 2>/dev/null | head -1) && echo "---REPORTS---" && ls -lt /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/*.json 2>/dev/null | head -3
 ```
 
 ```bash

@@ -10,7 +10,7 @@ and `docker ps -a` still shows a `Dead` entry for the same id, use this fallback
 
 This runbook is for Honey Barrel stack in:
 
-`/home/me/git-repo/honey-barrel-finale/workspace`
+`/home/me/HoneyBarrel/honey-barrel-dev/workspace`
 
 ## Symptoms
 
@@ -23,7 +23,7 @@ This runbook is for Honey Barrel stack in:
 Use the emergency script:
 
 ```bash
-cd /home/me/git-repo/honey-barrel-finale/workspace
+cd /home/me/HoneyBarrel/honey-barrel-dev/workspace
 ./scripts/hb_stack_emergency.sh status
 ./scripts/hb_stack_emergency.sh start
 ./scripts/hb_stack_emergency.sh health
@@ -56,7 +56,7 @@ Stop sequence:
 
 ```bash
 sudo systemctl restart docker
-cd /home/me/git-repo/honey-barrel-finale/workspace
+cd /home/me/HoneyBarrel/honey-barrel-dev/workspace
 docker compose down --remove-orphans
 docker compose up -d
 docker compose ps -a

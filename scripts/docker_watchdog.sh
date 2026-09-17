@@ -15,7 +15,7 @@
 
 set -u
 
-WORKSPACE_DIR="/home/me/git-repo/honey-barrel-finale/workspace"
+WORKSPACE_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
 CHECK_INTERVAL=3
 RESTART_SLEEP=3
 

@@ -13,7 +13,7 @@
 #
 # GENERATOR
 # ---------
-#   /home/me/git-repo/honey-barrel-finale/workspace/scripts/
+#   /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/
 #   daily_investment_watchlist_report_generator.sh
 #
 # HARD GUARANTEES / INVARIANTS
@@ -121,7 +121,7 @@ set -o pipefail
 # CONFIGURATION
 ###############################################################################
 
-WORKSPACE="/home/me/git-repo/honey-barrel-finale/workspace"
+WORKSPACE="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
 SCRIPT="$WORKSPACE/scripts/daily_investment_watchlist_report_generator.sh"
 STATE_DIR="$WORKSPACE/reports/.cron_state/watchlist_rotator_30tickers"
 

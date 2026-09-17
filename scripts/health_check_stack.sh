@@ -6,7 +6,7 @@
 
 set -u
 
-WORKSPACE_DIR="/home/me/git-repo/honey-barrel-finale/workspace"
+WORKSPACE_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
 
 cd "${WORKSPACE_DIR}" || {
     echo "Failed to change directory to ${WORKSPACE_DIR}"
