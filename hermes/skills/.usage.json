@@ -605,13 +605,15 @@
     "created_at": "2026-07-04T20:30:12.941401+00:00",
     "created_by": null,
     "last_patched_at": null,
-    "last_used_at": "2026-09-15T18:25:20.434816+00:00",
-    "last_viewed_at": "2026-09-15T18:25:20.428285+00:00",
+    "last_reused_patch_generation": 0,
+    "last_used_at": "2026-09-24T17:18:10.853813+00:00",
+    "last_viewed_at": "2026-09-24T17:18:10.669717+00:00",
     "patch_count": 0,
+    "patch_generation": 0,
     "pinned": false,
     "state": "active",
-    "use_count": 2380,
-    "view_count": 2380
+    "use_count": 2382,
+    "view_count": 2382
   },
   "investment-analyst": {
     "archived_at": null,

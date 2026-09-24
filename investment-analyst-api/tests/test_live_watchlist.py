@@ -2,6 +2,7 @@ import asyncio
 import json
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -234,3 +235,86 @@ def test_live_watchlist_route_serves_internal_html():
     body = response.body.decode("utf-8")
     assert "Live Watchlist Dashboard" in body
     assert "/api/snapshot" in body
+
+
+def test_build_portfolio_historical_trends_returns_previous_five_days():
+    today = date(2026, 9, 24)
+    records = [
+        {
+            "date": "2026-09-23",
+            "submitted_at": "2026-09-23T10:00:00Z",
+            "symbol": "AAPL",
+            "action": "BUY",
+            "status": "FILLED",
+            "notional": 100.0,
+            "financial_strategy": "strategies/STRATEGY_A.md",
+        },
+        {
+            "date": "2026-09-22",
+            "submitted_at": "2026-09-22T10:00:00Z",
+            "symbol": "MSFT",
+            "action": "SELL",
+            "status": "FILLED",
+            "notional": 50.0,
+            "financial_strategy": "STRATEGY_B.md",
+        },
+        {
+            "date": "2026-09-19",
+            "submitted_at": "2026-09-19T10:00:00Z",
+            "symbol": "AMD",
+            "action": "BUY",
+            "status": "FILLED",
+            "notional": 25.0,
+            "financial_strategy": "STRATEGY_C.md",
+        },
+        {
+            "date": "2026-09-24",
+            "submitted_at": "2026-09-24T10:00:00Z",
+            "symbol": "NVDA",
+            "action": "BUY",
+            "status": "FILLED",
+            "notional": 999.0,
+        },
+    ]
+
+    rows = api._build_portfolio_historical_trends(
+        records,
+        today=today,
+        fallback_strategy="strategies/FALLBACK.md",
+    )
+
+    assert len(rows) == 5
+    assert [row["date"] for row in rows] == [
+        "2026-09-23", "2026-09-22", "2026-09-21", "2026-09-20", "2026-09-19",
+    ]
+    assert rows[0]["buy_notional"] == 100.0
+    assert rows[0]["net_notional"] == -100.0
+    assert rows[0]["trend"] == "DOWN"
+    assert rows[0]["strategy"] == "STRATEGY_A.md"
+    assert rows[1]["sell_notional"] == 50.0
+    assert rows[1]["trend"] == "UP"
+    assert rows[1]["strategy"] == "STRATEGY_B.md"
+    assert rows[2]["strategy"] == "STRATEGY_C.md"
+    assert rows[3]["strategy"] == "STRATEGY_C.md"
+    assert rows[4]["strategy"] == "STRATEGY_C.md"
+    assert rows[4]["buy_notional"] == 25.0
+    assert all(row["has_activity"] is False for row in rows[2:4])
+
+
+def test_history_trade_notional_normalizes_fills_and_ignores_unexecuted_actions():
+    buy = {
+        "action": "buy",
+        "status": "filled",
+        "filled_qty": 2.0,
+        "filled_avg_price": 50.0,
+    }
+    unexecuted_sell = {
+        "action": "sell",
+        "status": "accepted",
+        "executed_write": False,
+        "notional": 100.0,
+    }
+
+    assert api._history_trade_notional(buy) == 100.0
+    assert api._history_trade_notional(unexecuted_sell) is None
+    assert api._history_trade_notional({"action": "hold", "notional": 100.0}) is None

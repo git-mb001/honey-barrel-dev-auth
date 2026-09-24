@@ -45,6 +45,11 @@ YAHOO_TIMEOUT = int(os.getenv("YAHOO_TIMEOUT", "10"))
 YAHOO_CACHE_HOURS = int(os.getenv("YAHOO_CACHE_HOURS", "24"))
 DEMO_MODE = os.getenv("DEMO_MODE", "true").lower() == "true"
 
+# Beta Configuration (computed from daily returns against a benchmark ETF)
+BETA_BENCHMARK = os.getenv("BETA_BENCHMARK", "SPY")
+BETA_PERIOD_DAYS = int(os.getenv("BETA_PERIOD_DAYS", "365"))
+BETA_ASSETCLASS = os.getenv("BETA_ASSETCLASS", "stocks")
+
 # Model Configuration
 MODEL_ALGORITHM = os.getenv("MODEL_ALGORITHM", "xgboost")  # or "random_forest"
 MODEL_RETRAIN_HOURS = int(os.getenv("MODEL_RETRAIN_HOURS", "24"))

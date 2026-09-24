@@ -161,7 +161,7 @@
     <div class="top">
       <div>
         <div class="title">CRONTABS</div>
-        <div class="subtitle">Snapshot + system crontab editor with diff and backups</div>
+        <div class="subtitle">System crontab (crontab -e) + snapshot + backups/crontabs editor with diff and backups</div>
       </div>
       <div class="actions">
         <a class="btn" href="/ui/" target="_top">BACK TO DASHBOARD</a>
@@ -178,6 +178,8 @@
       <aside class="left">
         <div class="list-title">Crontab Users</div>
         <div id="users" class="items"></div>
+        <div class="list-title" style="margin-top:14px;">Backup files (backups/crontabs)</div>
+        <div id="backups" class="items"></div>
       </aside>
 
       <section class="right">
@@ -188,8 +190,10 @@
             <option value="system">system (crontab -l)</option>
           </select>
           <button id="save-both" class="btn" type="button">SAVE BOTH</button>
+          <button id="reload-backups" class="btn" type="button">RELOAD BACKUPS</button>
+          <button id="save-backup" class="btn ok" type="button">SAVE BACKUP FILE</button>
         </div>
-        <div id="current-meta" class="meta">Choose user...</div>
+        <div id="current-meta" class="meta">Choose user or backup file...</div>
         <div class="editor"><div id="editor"></div></div>
         <pre id="diff-preview" class="diff-box">Diff preview will appear here.</pre>
         <div id="status" class="status muted">Ready.</div>
@@ -211,10 +215,16 @@
     const saveSnapshotBtn = document.getElementById('save-snapshot');
     const saveSystemBtn = document.getElementById('save-system');
     const saveBothBtn = document.getElementById('save-both');
+    const backupsRoot = document.getElementById('backups');
+    const reloadBackupsBtn = document.getElementById('reload-backups');
+    const saveBackupBtn = document.getElementById('save-backup');
 
     let users = [];
     let currentUser = '';
     let editor = null;
+    let backups = [];
+    let currentBackup = '';
+    let editorTarget = 'crontab';
 
     function esc(value) {
       return String(value ?? '')
@@ -309,8 +319,11 @@
 
     async function loadContent(user) {
       if (!user) return;
+      editorTarget = 'crontab';
+      currentBackup = '';
       currentUser = user;
       renderUsers();
+      renderBackups();
       setStatus('Loading crontab content...', 'muted');
       const source = sourceSelect.value || 'snapshot';
       try {
@@ -331,6 +344,10 @@
     }
 
     async function previewDiff() {
+      if (editorTarget === 'backup') {
+        return previewBackupDiff();
+      }
+
       if (!currentUser) {
         setStatus('Choose user first.', 'err');
         return { changed: false };
@@ -358,6 +375,7 @@
     }
 
     async function saveCrontab(target) {
+      editorTarget = 'crontab';
       if (!currentUser) {
         setStatus('Choose user first.', 'err');
         return;
@@ -396,12 +414,153 @@
       }
     }
 
+    function formatBytes(size) {
+      const value = Number(size) || 0;
+      if (value < 1024) return `${value} B`;
+      if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+      return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function formatTime(epochSeconds) {
+      const value = Number(epochSeconds) || 0;
+      if (!value) return '-';
+      return new Date(value * 1000).toLocaleString();
+    }
+
+    function renderBackups() {
+      if (!Array.isArray(backups) || backups.length === 0) {
+        backupsRoot.innerHTML = '<div class="meta">No backup files.</div>';
+        return;
+      }
+
+      backupsRoot.innerHTML = backups.map((item) => {
+        const active = editorTarget === 'backup' && item.name === currentBackup ? 'active' : '';
+        const meta = `${formatBytes(item.size)} | ${formatTime(item.mtime)}`;
+        return `
+          <button class="user-item ${active}" type="button" data-backup="${esc(item.name)}">
+            <div>${esc(item.name)}</div>
+            <div class="user-meta">${esc(meta)}</div>
+            <div class="user-meta">${esc(item.path || '')}</div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    async function loadBackups(quiet = false) {
+      try {
+        const response = await fetch('/api/crontabs/backups', { cache: 'no-store' });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.detail || payload.error || 'Load backups failed');
+        }
+        backups = Array.isArray(payload.files) ? payload.files : [];
+        renderBackups();
+        if (!quiet) setStatus(`Loaded ${backups.length} backup file(s) from ${payload.dir}.`, 'ok');
+      } catch (error) {
+        backups = [];
+        renderBackups();
+        if (!quiet) setStatus(`Error: ${error && error.message ? error.message : String(error)}`, 'err');
+      }
+    }
+
+    async function loadBackupContent(name) {
+      if (!name) return;
+      editorTarget = 'backup';
+      currentBackup = name;
+      currentUser = '';
+      renderBackups();
+      renderUsers();
+      setStatus('Loading backup file...', 'muted');
+      try {
+        const url = `/api/crontabs/backup/content?name=${encodeURIComponent(name)}`;
+        const response = await fetch(url, { cache: 'no-store' });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.detail || payload.error || 'Load backup failed');
+        }
+        currentMeta.textContent = `${payload.name} | source: backups/crontabs | ${payload.path}`;
+        setEditorValue(payload.content || '');
+        renderDiffPlainText('Diff preview will appear here.');
+        setStatus('Backup file loaded.', 'ok');
+      } catch (error) {
+        setStatus(`Error: ${error && error.message ? error.message : String(error)}`, 'err');
+      }
+    }
+
+    async function previewBackupDiff() {
+      if (!currentBackup) {
+        setStatus('Choose a backup file first.', 'err');
+        return { changed: false };
+      }
+
+      setStatus('Computing diff against backup file...', 'muted');
+      try {
+        const response = await fetch('/api/crontabs/backup/diff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: currentBackup, content: getEditorValue() }),
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.detail || payload.error || 'Diff failed');
+        }
+        renderDiffPlainText(payload.diff || 'No changes.');
+        setStatus(payload.changed ? 'Diff generated.' : 'No changes to save.', payload.changed ? 'ok' : 'muted');
+        return { changed: Boolean(payload.changed) };
+      } catch (error) {
+        setStatus(`Error: ${error && error.message ? error.message : String(error)}`, 'err');
+        return { changed: false };
+      }
+    }
+
+    async function saveBackup() {
+      if (editorTarget !== 'backup' || !currentBackup) {
+        setStatus('Choose a backup file first.', 'err');
+        return;
+      }
+
+      const diffInfo = await previewBackupDiff();
+      if (!diffInfo.changed) return;
+
+      const ok = confirm(`Confirm SAVE to backups/crontabs/${currentBackup}?`);
+      if (!ok) {
+        setStatus('Save canceled by user.', 'muted');
+        return;
+      }
+
+      setStatus(`Saving ${currentBackup}...`, 'muted');
+      try {
+        const response = await fetch('/api/crontabs/backup/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: currentBackup, content: getEditorValue() }),
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.success) {
+          throw new Error(payload.detail || payload.error || 'Save failed');
+        }
+        const backupInfo = payload.backup ? ` | safety copy: ${payload.backup}` : '';
+        setStatus(`Saved ${payload.path}${backupInfo}`, 'ok');
+        await loadBackups();
+      } catch (error) {
+        setStatus(`Error: ${error && error.message ? error.message : String(error)}`, 'err');
+      }
+    }
+
     usersRoot.addEventListener('click', (event) => {
       const btn = event.target.closest('button[data-user]');
       if (!btn) return;
       const user = btn.getAttribute('data-user');
       if (!user) return;
       loadContent(user);
+    });
+
+    backupsRoot.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-backup]');
+      if (!btn) return;
+      const name = btn.getAttribute('data-backup');
+      if (!name) return;
+      loadBackupContent(name);
     });
 
     sourceSelect.addEventListener('change', () => loadContent(currentUser));
@@ -411,8 +570,11 @@
     saveSnapshotBtn.addEventListener('click', () => saveCrontab('snapshot'));
     saveSystemBtn.addEventListener('click', () => saveCrontab('system'));
     saveBothBtn.addEventListener('click', () => saveCrontab('both'));
+    if (reloadBackupsBtn) reloadBackupsBtn.addEventListener('click', () => loadBackups());
+    if (saveBackupBtn) saveBackupBtn.addEventListener('click', saveBackup);
 
     initEditor();
+    loadBackups(true);
     loadUsers();
   </script>
 </body>

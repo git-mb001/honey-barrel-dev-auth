@@ -12,7 +12,8 @@ import difflib
 import html
 import re
 import statistics
-from datetime import datetime, time as dt_time, timezone
+from datetime import date, datetime, time as dt_time, timezone, timedelta
+
 from pathlib import Path
 from typing import Any, List, Optional
 import requests
@@ -218,6 +219,11 @@ class CrontabSaveRequest(BaseModel):
 
 class CrontabDisableRequest(BaseModel):
     user: str = "me"
+
+
+class CrontabBackupSaveRequest(BaseModel):
+    name: str
+    content: str
 
 
 def _load_docker_jobs_state() -> None:
@@ -551,6 +557,104 @@ def _comment_out_watchlist_cron_jobs(crontab_content: str, *, user: str = "me") 
     return result
 
 
+def _crontab_spool_dir() -> Path:
+    return Path(os.getenv("CRONTAB_SPOOL_DIR", "/var/spool/cron/crontabs")).resolve()
+
+
+def _crontab_spool_file(user: str) -> Path:
+    return _crontab_spool_dir() / _sanitize_crontab_user(user)
+
+
+def _normalize_spool_permissions(user: str) -> dict[str, Any]:
+    """Align the spool file ownership with what the host cron daemon expects.
+
+    Running ``crontab -u USER -`` inside the container writes into the mounted
+    host spool, but the container's ``crontab`` group may have a different gid
+    than the host's, which makes the host daemon reject the file
+    ("WRONG FILE OWNER"). We therefore re-apply the ownership observed on the
+    mounted spool directory itself, so the host cron keeps accepting changes.
+    """
+    spool_file = _crontab_spool_file(user)
+    if not spool_file.exists() or not spool_file.is_file():
+        return {}
+
+    spool_dir = _crontab_spool_dir()
+    try:
+        spool_gid = spool_dir.stat().st_gid
+    except OSError:
+        spool_gid = spool_file.stat().st_gid
+
+    owner_uid = spool_file.stat().st_uid
+    snapshot = _crontab_snapshot_path(user)
+    if snapshot.exists() and snapshot.is_file():
+        # Snapshots are produced by the host user (see export_crontab_snapshots.sh),
+        # so they carry the uid the host cron daemon expects.
+        owner_uid = snapshot.stat().st_uid
+    else:
+        env_uid = os.getenv("CRONTAB_FILE_UID", "").strip()
+        if env_uid.isdigit():
+            owner_uid = int(env_uid)
+
+    try:
+        os.chown(spool_file, owner_uid, spool_gid)
+        os.chmod(spool_file, 0o600)
+    except OSError as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to normalize crontab permissions: {exc}")
+
+    return {
+        "path": str(spool_file),
+        "uid": owner_uid,
+        "gid": spool_gid,
+        "mode": "600",
+    }
+
+
+def _crontab_backups_dir() -> Path:
+    target = (_WORKSPACE_ROOT / "backups" / "crontabs").resolve()
+    if _WORKSPACE_ROOT != target and _WORKSPACE_ROOT not in target.parents:
+        raise HTTPException(status_code=400, detail="Invalid crontab backups path")
+    return target
+
+
+def _sanitize_backup_name(name: str) -> str:
+    normalized = (name or "").strip().replace("\\", "/")
+    if not normalized or "/" in normalized or not re.fullmatch(r"[a-zA-Z0-9_.-]+", normalized):
+        raise HTTPException(status_code=400, detail="Invalid backup file name")
+    return normalized
+
+
+def _resolve_crontab_backup(name: str) -> Path:
+    backups_dir = _crontab_backups_dir()
+    candidate = (backups_dir / _sanitize_backup_name(name)).resolve()
+    if candidate.parent != backups_dir:
+        raise HTTPException(status_code=400, detail="Invalid backup file path")
+    return candidate
+
+
+def _list_crontab_backups() -> list[dict[str, Any]]:
+    backups_dir = _crontab_backups_dir()
+    if not backups_dir.exists() or not backups_dir.is_dir():
+        return []
+
+    rows: list[dict[str, Any]] = []
+    for path in sorted(backups_dir.iterdir()):
+        if not path.is_file():
+            continue
+        try:
+            stat_result = path.stat()
+        except OSError:
+            continue
+        rows.append(
+            {
+                "name": path.name,
+                "path": path.relative_to(_WORKSPACE_ROOT).as_posix(),
+                "size": int(stat_result.st_size),
+                "mtime": int(stat_result.st_mtime),
+            }
+        )
+    return rows
+
+
 def _parse_iso_date(raw: str, field_name: str) -> datetime:
     try:
         parsed = datetime.strptime(raw, "%Y-%m-%d")
@@ -813,6 +917,56 @@ def _docs_link(rel_path: str) -> str:
     return f"/docs-browser/file/{quote(rel)}"
 
 
+def _docs_download_link(rel_path: str) -> str:
+    rel = rel_path.lstrip("/")
+    return f"/docs-browser/download/{quote(rel)}"
+
+
+# DOCUMENTS link palette: pastel light blue when unvisited, pastel purple once
+# visited. Amber stays reserved for brand marks and hover feedback.
+_DOCS_LINK_COLOR = "#a9d5ff"
+_DOCS_LINK_VISITED_COLOR = "#c9a6ff"
+
+# Extensions served as downloads only. They are never rendered inside the docs
+# frame (see docs_browser_file), only offered as a "pobierz" download.
+_DOCS_DOWNLOAD_ONLY_SUFFIXES = {".pdf"}
+
+
+def _is_download_only(rel_path: str) -> bool:
+    return Path(rel_path or "").suffix.lower() in _DOCS_DOWNLOAD_ONLY_SUFFIXES
+
+
+def _docs_download_media_type(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        return "application/pdf"
+    if suffix in {".zip", ".gz", ".tgz"}:
+        return "application/zip"
+    return "application/octet-stream"
+
+
+def _docs_link_css() -> str:
+    """CSS appended last in every docs-browser page so it wins over the base rules."""
+    return (
+        f"a:link {{ color: {_DOCS_LINK_COLOR}; }}\n"
+        f"        a:visited {{ color: {_DOCS_LINK_VISITED_COLOR}; }}\n"
+        "        a:hover { color: #ffb000; text-decoration: underline; }\n"
+        "        a.brand-link:link, a.brand-link:visited { color: #ffb000; }\n"
+        f"        .docs-download:link {{ color: {_DOCS_LINK_COLOR}; }}\n"
+        f"        .docs-download:visited {{ color: {_DOCS_LINK_VISITED_COLOR}; }}\n"
+        "        .docs-download:hover { color: #ffb000; border-color: #ffb000; text-decoration: none; }\n"
+    )
+
+
+_DOCS_DOWNLOAD_CSS = (
+    ".docs-filename { color:#d7dde4; }\n"
+    "        .docs-download { display:inline-block; margin-left:6px; padding:1px 7px; border:1px solid #2a4a66; border-radius:6px; text-decoration:none; font-size:10px; text-transform:uppercase; letter-spacing:0.06em; }\n"
+    f"        .docs-download:link {{ color: {_DOCS_LINK_COLOR}; }}\n"
+    f"        .docs-download:visited {{ color: {_DOCS_LINK_VISITED_COLOR}; }}\n"
+    "        .docs-download:hover { color:#ffb000; border-color:#ffb000; text-decoration:none; }\n"
+)
+
+
 def _load_nasdaq_symbols(universe: str = "all") -> List[str]:
     """Load and normalize NASDAQ symbols from docs files for selected universe."""
     universe_key = (universe or "all").strip().lower()
@@ -866,7 +1020,9 @@ def _render_docs_markdown_line(line: str, current_rel: str) -> str:
                 link_href = html.escape(href)
             else:
                 rel = target.relative_to(_DOCS_DIR).as_posix()
-                if target.is_file():
+                if target.is_file() and _is_download_only(rel):
+                    link_href = _docs_download_link(rel)
+                elif target.is_file():
                     link_href = f"/docs-browser/file/{quote(rel)}?raw=0"
                 else:
                     link_href = _docs_list_link(rel)
@@ -909,11 +1065,25 @@ async def docs_browser_list(path: str = Query(default="")) -> HTMLResponse:
     pdf_rows: List[str] = []
     strategies_rows: List[str] = []
     other_rows: List[str] = []
-    first_link = _docs_link(entries[0].relative_to(_DOCS_DIR).as_posix()) if entries else "about:blank"
+
+    def _renderable(candidate: Path) -> bool:
+        return not _is_download_only(candidate.relative_to(_DOCS_DIR).as_posix())
+
+    first_renderable = next((item for item in entries if _renderable(item)), None)
+    first_link = _docs_link(first_renderable.relative_to(_DOCS_DIR).as_posix()) if first_renderable else "about:blank"
 
     for entry in entries:
         rel = entry.relative_to(_DOCS_DIR).as_posix()
-        row = f"<li>[FILE] <a href='{_docs_link(rel)}' target='docs-frame'>{rel}</a></li>"
+        safe_rel = html.escape(rel)
+        if _is_download_only(rel):
+            # docs/PDF/* is download-only: never a viewer link, only "pobierz".
+            row = (
+                f"<li>[PDF] <span class='docs-filename'>{safe_rel}</span>"
+                f"<a class='docs-download' href='{_docs_download_link(rel)}' download"
+                f" title='Download {safe_rel}'>pobierz</a></li>"
+            )
+        else:
+            row = f"<li>[FILE] <a href='{_docs_link(rel)}' target='docs-frame'>{safe_rel}</a></li>"
         if "/" not in rel:
             root_rows.append(row)
         elif rel.startswith("descriptions/") or rel.startswith("describtion/"):
@@ -953,13 +1123,14 @@ async def docs_browser_list(path: str = Query(default="")) -> HTMLResponse:
         .footer a {{ color:#9ecbff; text-decoration:none; }}
         .footer a.brand-link {{ color:#ffb000; }}
         .footer a:hover {{ color:#ffb000; text-decoration:underline; }}
+        {_docs_link_css()}{_DOCS_DOWNLOAD_CSS}
     </style>
     <div class='docs-wrap'>
         <div style='display:flex; flex:1; min-height:0;'>
                 <aside class='docs-sidebar' style='width:38%; min-width:320px; max-width:520px; border-right:1px solid #1f2630; padding:14px; overflow:auto; box-sizing:border-box;'>
             <div style='margin-bottom:8px;'><a style='color:#ffb000' href='/ui/'>[back to UI]</a></div>
             <h3 style='margin:0 0 8px 0;'>docs/</h3>
-            <div style='margin:6px 0 10px 0; color:#6a7480;'>Click a file to load it in the frame.</div>
+            <div style='margin:6px 0 10px 0; color:#6a7480;'>Click a file to load it in the frame. Files under docs/PDF/ are download-only.</div>
             <div>{body}</div>
         </aside>
         <main style='flex:1; padding:14px; box-sizing:border-box;'>
@@ -980,14 +1151,39 @@ async def docs_browser_list(path: str = Query(default="")) -> HTMLResponse:
     return HTMLResponse(content=html_doc)
 
 
-@app.get("/docs-browser/file/{doc_path:path}", include_in_schema=False)
-async def docs_browser_file(doc_path: str, raw: int = Query(default=0, ge=0, le=1)) -> HTMLResponse:
+def _docs_download_response(target: Path) -> FileResponse:
+    """Serve a docs file as an attachment (download-only, never inline)."""
+    return FileResponse(
+        path=str(target),
+        filename=target.name,
+        media_type=_docs_download_media_type(target),
+    )
+
+
+@app.get("/docs-browser/download/{doc_path:path}", include_in_schema=False)
+async def docs_browser_download(doc_path: str) -> FileResponse:
     target = _resolve_docs_path(doc_path)
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Doc file not found")
 
-    raw_text = target.read_text(encoding="utf-8", errors="replace")
     rel = target.relative_to(_DOCS_DIR).as_posix()
+    if not _is_download_only(rel):
+        raise HTTPException(status_code=400, detail="File is not download-only")
+    return _docs_download_response(target)
+
+
+@app.get("/docs-browser/file/{doc_path:path}", include_in_schema=False)
+async def docs_browser_file(doc_path: str, raw: int = Query(default=0, ge=0, le=1)) -> Response:
+    target = _resolve_docs_path(doc_path)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Doc file not found")
+
+    rel = target.relative_to(_DOCS_DIR).as_posix()
+    if _is_download_only(rel):
+        # Download-only files (docs/PDF/*) are never rendered, only downloaded.
+        return _docs_download_response(target)
+
+    raw_text = target.read_text(encoding="utf-8", errors="replace")
     if rel.lower().endswith(".md") and raw == 0:
         markdown_source_json = json.dumps(raw_text)
         rendered_link = f"/docs-browser/file/{quote(rel)}?raw=0"
@@ -1013,14 +1209,15 @@ async def docs_browser_file(doc_path: str, raw: int = Query(default=0, ge=0, le=
         .footer a {{ color:#9ecbff; text-decoration:none; }}
         .footer a.brand-link {{ color:#ffb000; }}
         .footer a:hover {{ color:#ffb000; text-decoration:underline; }}
+        {_docs_link_css()}{_DOCS_DOWNLOAD_CSS}
     </style>
 </head>
 <body>
     <div class='doc-wrap'>
     <div style='display:flex; gap:14px; align-items:center; margin-bottom:8px;'>
         <span style='color:#6a7480;'>view:</span>
-        <a style='color:#9ecbff; text-decoration:none;' href='{rendered_link}'>Rendered</a>
-        <a style='color:#9ecbff; text-decoration:none;' href='{raw_link}'>Raw</a>
+        <a style='text-decoration:none;' href='{rendered_link}'>Rendered</a>
+        <a style='text-decoration:none;' href='{raw_link}'>Raw</a>
     </div>
     <h3>{rel}</h3>
     <div class='doc' id='doc-content'>Loading markdown preview...</div>
@@ -1074,14 +1271,15 @@ async def docs_browser_file(doc_path: str, raw: int = Query(default=0, ge=0, le=
         .footer a {{ color:#9ecbff; text-decoration:none; }}
         .footer a.brand-link {{ color:#ffb000; }}
         .footer a:hover {{ color:#ffb000; text-decoration:underline; }}
+        {_docs_link_css()}{_DOCS_DOWNLOAD_CSS}
     </style>
 </head>
 <body>
     <div class='doc-wrap'>
     <div style='display:flex; gap:14px; align-items:center; margin-bottom:8px;'>
         <span style='color:#6a7480;'>view:</span>
-        <a style='color:#9ecbff; text-decoration:none;' href='{rendered_link}'>Rendered</a>
-        <a style='color:#9ecbff; text-decoration:none;' href='{raw_link}'>Raw</a>
+        <a style='text-decoration:none;' href='{rendered_link}'>Rendered</a>
+        <a style='text-decoration:none;' href='{raw_link}'>Raw</a>
     </div>
     <h3>{rel}</h3>
     <div class='doc'>{rendered_raw}</div>
@@ -1110,14 +1308,15 @@ async def docs_browser_file(doc_path: str, raw: int = Query(default=0, ge=0, le=
         .footer a {{ color:#9ecbff; text-decoration:none; }}
         .footer a.brand-link {{ color:#ffb000; }}
         .footer a:hover {{ color:#ffb000; text-decoration:underline; }}
+        {_docs_link_css()}{_DOCS_DOWNLOAD_CSS}
     </style>
 </head>
 <body>
     <div class='doc-wrap'>
     <div style='display:flex; gap:14px; align-items:center; margin-bottom:8px;'>
         <span style='color:#6a7480;'>view:</span>
-        <a style='color:#9ecbff; text-decoration:none;' href='{rendered_link}'>Rendered</a>
-        <a style='color:#9ecbff; text-decoration:none;' href='{raw_link}'>Raw</a>
+        <a style='text-decoration:none;' href='{rendered_link}'>Rendered</a>
+        <a style='text-decoration:none;' href='{raw_link}'>Raw</a>
     </div>
     <h3>{rel}</h3>
     <pre>{escaped_raw}</pre>
@@ -1137,6 +1336,11 @@ async def api_docs_raw(path: str = Query(...)) -> Response:
     target = _resolve_docs_path(path)
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Doc file not found")
+
+    rel = target.relative_to(_DOCS_DIR).as_posix()
+    if _is_download_only(rel):
+        # docs/PDF/* is download-only; never exposed as inline text.
+        raise HTTPException(status_code=400, detail="File is download-only. Use the download link.")
 
     raw_text = target.read_text(encoding="utf-8", errors="replace")
     return Response(content=raw_text, media_type="text/plain; charset=utf-8")
@@ -1637,12 +1841,15 @@ async def reports_crontabs() -> HTMLResponse:
 async def api_crontabs_list() -> dict[str, Any]:
     users = _crontab_users()
     has_cli = bool(shutil.which("crontab"))
+    spool_dir = _crontab_spool_dir()
+    spool_mounted = spool_dir.exists() and spool_dir.is_dir()
 
     rows: list[dict[str, Any]] = []
     for user in users:
         snapshot_path = _crontab_snapshot_path(user)
         exists = snapshot_path.exists() and snapshot_path.is_file()
         rel_path = snapshot_path.relative_to(_WORKSPACE_ROOT).as_posix() if _WORKSPACE_ROOT in snapshot_path.parents else snapshot_path.as_posix()
+        spool_file = _crontab_spool_file(user)
         rows.append(
             {
                 "user": user,
@@ -1650,12 +1857,17 @@ async def api_crontabs_list() -> dict[str, Any]:
                 "snapshot_path": rel_path,
                 "snapshot_exists": bool(exists),
                 "system_cli_available": has_cli,
+                "spool_file": str(spool_file),
+                "spool_file_exists": spool_file.exists(),
             }
         )
 
     return {
         "success": True,
         "users": rows,
+        "spool_dir": str(spool_dir),
+        "spool_mounted": spool_mounted,
+        "backups_dir": _crontab_backups_dir().relative_to(_WORKSPACE_ROOT).as_posix(),
         "timestamp": int(time.time()),
     }
 
@@ -1721,6 +1933,7 @@ async def api_crontabs_save(payload: CrontabSaveRequest) -> dict[str, Any]:
     content = payload.content if isinstance(payload.content, str) else ""
     backups: dict[str, str] = {}
     system_command = ""
+    spool_permissions: dict[str, Any] = {}
 
     if target in {"system", "both"}:
         current_system, _ = _read_system_crontab(safe_user)
@@ -1730,6 +1943,7 @@ async def api_crontabs_save(payload: CrontabSaveRequest) -> dict[str, Any]:
             current_system,
         )
         system_command = _write_system_crontab(safe_user, content)
+        spool_permissions = _normalize_spool_permissions(safe_user)
         # Keep snapshot aligned with the latest applied system crontab.
         _write_crontab_snapshot(safe_user, content)
 
@@ -1752,6 +1966,7 @@ async def api_crontabs_save(payload: CrontabSaveRequest) -> dict[str, Any]:
         "backups": backups,
         "snapshot_path": rel_path,
         "system_command": system_command,
+        "spool_permissions": spool_permissions,
         "timestamp": int(time.time()),
     }
 
@@ -1772,6 +1987,7 @@ async def api_crontabs_disable_user(payload: CrontabDisableRequest) -> dict[str,
         }
 
     system_command = _write_system_crontab(safe_user, updated_content)
+    spool_permissions = _normalize_spool_permissions(safe_user)
     _write_crontab_snapshot(safe_user, updated_content)
     return {
         "success": True,
@@ -1780,6 +1996,81 @@ async def api_crontabs_disable_user(payload: CrontabDisableRequest) -> dict[str,
         "message": f"Disabled all watchlist cron jobs for user {safe_user} by commenting out the active entries.",
         "content": updated_content,
         "command": system_command,
+        "spool_permissions": spool_permissions,
+        "timestamp": int(time.time()),
+    }
+
+
+@app.get("/api/crontabs/backups", include_in_schema=False)
+async def api_crontabs_backups() -> dict[str, Any]:
+    backups_dir = _crontab_backups_dir()
+    return {
+        "success": True,
+        "dir": backups_dir.relative_to(_WORKSPACE_ROOT).as_posix(),
+        "exists": backups_dir.exists() and backups_dir.is_dir(),
+        "files": _list_crontab_backups(),
+        "timestamp": int(time.time()),
+    }
+
+
+@app.get("/api/crontabs/backup/content", include_in_schema=False)
+async def api_crontabs_backup_content(name: str) -> dict[str, Any]:
+    target = _resolve_crontab_backup(name)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Backup file not found")
+
+    return {
+        "success": True,
+        "name": target.name,
+        "path": target.relative_to(_WORKSPACE_ROOT).as_posix(),
+        "content": target.read_text(encoding="utf-8", errors="replace"),
+        "timestamp": int(time.time()),
+    }
+
+
+@app.post("/api/crontabs/backup/diff", include_in_schema=False)
+async def api_crontabs_backup_diff(payload: CrontabBackupSaveRequest) -> dict[str, Any]:
+    target = _resolve_crontab_backup(payload.name)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Backup file not found")
+
+    current_content = target.read_text(encoding="utf-8", errors="replace")
+    edited_content = payload.content if isinstance(payload.content, str) else ""
+    return {
+        "success": True,
+        "name": target.name,
+        "path": target.relative_to(_WORKSPACE_ROOT).as_posix(),
+        "changed": current_content != edited_content,
+        "diff": _settings_file_diff_text(target.name, current_content, edited_content),
+        "timestamp": int(time.time()),
+    }
+
+
+@app.post("/api/crontabs/backup/save", include_in_schema=False)
+async def api_crontabs_backup_save(payload: CrontabBackupSaveRequest) -> dict[str, Any]:
+    target = _resolve_crontab_backup(payload.name)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Backup file not found")
+
+    content = payload.content if isinstance(payload.content, str) else ""
+    current_content = target.read_text(encoding="utf-8", errors="replace")
+    changed = current_content != content
+
+    backup_rel = ""
+    if changed:
+        backup_rel = _create_settings_backup(
+            f"crontab_backup_{target.name}",
+            f"{target.name}.bak",
+            current_content,
+        )
+        target.write_text(content, encoding="utf-8")
+
+    return {
+        "success": True,
+        "name": target.name,
+        "path": target.relative_to(_WORKSPACE_ROOT).as_posix(),
+        "changed": changed,
+        "backup": backup_rel,
         "timestamp": int(time.time()),
     }
 
@@ -2207,6 +2498,8 @@ class SellAllPositionsRequest(BaseModel):
 ALPACA_MCP_URL = "http://alpaca-mcp:3001"
 DOCKER_SOCKET_PATH = os.getenv("DOCKER_SOCKET_PATH", "/var/run/docker.sock")
 STACK_ENV_FILE = os.getenv("STACK_ENV_FILE", "/workspace/.env")
+PORTFOLIO_HISTORY_DAYS = 5
+
 ALPACA_CONTAINER_NAME = os.getenv("ALPACA_MCP_CONTAINER_NAME", "alpaca-mcp")
 PORTFOLIO_TREND_BARS_LIMIT = 24
 
@@ -2466,68 +2759,196 @@ def _strategy_filename_only(raw_value: Any) -> str:
     return parts[-1] if parts else first
 
 
+def _parse_history_datetime(value: Any) -> Optional[datetime]:
+    """Parse a report/order timestamp into a UTC datetime for ordering."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            seconds = float(value)
+            if seconds > 1e12:
+                seconds /= 1000
+            return datetime.fromtimestamp(seconds, tz=timezone.utc)
+        except (OverflowError, OSError, TypeError, ValueError):
+            return None
+
+    raw = str(value).strip()
+    if not raw:
+        return None
+    candidates = [raw]
+    if raw.endswith("Z"):
+        candidates.append(raw[:-1] + "+00:00")
+    for candidate in candidates:
+        try:
+            parsed = datetime.fromisoformat(candidate)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _history_date(item: dict[str, Any]) -> Optional[str]:
+    """Return the report's explicit calendar date, or derive one from its timestamp."""
+    if not isinstance(item, dict):
+        return None
+    explicit = str(item.get("date") or "").strip()
+    if explicit:
+        parsed = _parse_timestamp_date(explicit)
+        if parsed is not None:
+            return parsed.isoformat()
+    timestamp = _parse_history_datetime(
+        item.get("submitted_at")
+        or item.get("timestamp")
+        or item.get("created_at")
+        or item.get("updated_at")
+        or item.get("filled_at")
+        or item.get("transaction_time")
+    )
+    return timestamp.date().isoformat() if timestamp is not None else None
+
+
+def _history_action(item: dict[str, Any]) -> str:
+    raw = str(
+        item.get("action")
+        or item.get("side")
+        or item.get("order_side")
+        or item.get("signal")
+        or ""
+    ).strip().lower()
+    if "buy" in raw:
+        return "buy"
+    if "sell" in raw:
+        return "sell"
+    return ""
+
+
+def _history_status(item: dict[str, Any]) -> str:
+    return str(item.get("order_status") or item.get("status") or "").strip().lower()
+
+
+def _history_notional(item: dict[str, Any]) -> Optional[float]:
+    """Normalize notionals from report and Alpaca activity/order records."""
+    action = _history_action(item)
+    direct_keys = []
+    if action == "buy":
+        direct_keys.extend(("buy_notional", "buy_notional_today"))
+    elif action == "sell":
+        direct_keys.extend(("sell_notional", "sell_notional_today"))
+    direct_keys.extend((
+        "filled_notional", "filled_value", "gross_amount", "net_amount",
+        "amount", "notional", "target_notional",
+    ))
+
+    for key in direct_keys:
+        value = _to_optional_float(item.get(key))
+        if value is not None and abs(value) > 0:
+            return abs(value)
+
+    quantity = None
+    for key in ("filled_qty", "filledQuantity", "quantity", "qty", "final_qty"):
+        quantity = _to_optional_float(item.get(key))
+        if quantity is not None:
+            break
+    price = None
+    for key in (
+        "filled_avg_price", "avg_fill_price", "execution_price", "avg_price",
+        "price", "current_price",
+    ):
+        price = _to_optional_float(item.get(key))
+        if price is not None:
+            break
+    if quantity is not None and price is not None:
+        return abs(quantity * price)
+    return None
+
+
+def _history_strategy(item: dict[str, Any]) -> str:
+    if not isinstance(item, dict):
+        return ""
+    for key in ("financial_strategy", "financial_strategy_file", "strategy", "strategy_file"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return _strategy_filename_only(value)
+    values = item.get("financial_strategy_files")
+    if isinstance(values, list):
+        for value in values:
+            if isinstance(value, str) and value.strip():
+                return _strategy_filename_only(value)
+    return ""
+
+
+def _parse_history_record(
+    payload: dict[str, Any],
+    source: str = "",
+    fallback_date: Optional[str] = None,
+) -> Optional[dict[str, Any]]:
+    if not isinstance(payload, dict):
+        return None
+    record_date = _history_date(payload) or fallback_date
+    if record_date is None:
+        return None
+    submitted_at = str(
+        payload.get("submitted_at") or payload.get("timestamp") or ""
+    ).strip() or None
+    return {
+        "kind": "report",
+        "date": record_date,
+        "submitted_at": submitted_at,
+        "symbol": str(payload.get("symbol") or payload.get("ticker") or "-").strip().upper(),
+        "action": _history_action(payload),
+        "status": _history_status(payload) or "n/a",
+        "order_id": str(payload.get("order_id") or payload.get("id") or "-").strip(),
+        "notional": _history_notional(payload),
+        "current_price": _to_optional_float(payload.get("current_price")),
+        "final_qty": _to_optional_float(payload.get("final_qty")),
+        "confidence": _to_optional_float(payload.get("confidence")),
+        "financial_strategy": _history_strategy(payload),
+        "executed_write": payload.get("executed_write"),
+        "source": source or str(payload.get("source") or "history"),
+    }
+
+
 def _parse_report_session_summary(path: Path) -> Optional[dict[str, Any]]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     except Exception:
         return None
-
     if not isinstance(payload, dict):
         return None
 
-    submitted_at = str(payload.get("submitted_at") or payload.get("timestamp") or "").strip()
-    session_date = _parse_timestamp_date(submitted_at)
-    if session_date is None:
-        try:
-            session_date = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).date()
-        except Exception:
-            return None
+    fallback_date = None
+    try:
+        fallback_date = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).date().isoformat()
+    except Exception:
+        pass
+    summary = _parse_history_record(payload, source=path.name, fallback_date=fallback_date)
+    if summary is None:
+        return None
 
-    action = str(payload.get("action") or "").strip().lower() or "n/a"
-    order_status = str(payload.get("order_status") or "").strip().lower() or "n/a"
-    symbol = str(payload.get("symbol") or "").strip().upper() or "-"
-    order_id = str(payload.get("order_id") or "").strip() or "-"
-
-    notional = _to_optional_float(payload.get("target_notional"))
-    final_qty = _to_optional_float(payload.get("final_qty"))
-    current_price = _to_optional_float(payload.get("current_price"))
-    if not isinstance(notional, float) and isinstance(final_qty, float) and isinstance(current_price, float):
-        notional = abs(final_qty * current_price)
-
-    label = session_date.isoformat()
+    submitted_at = summary.get("submitted_at") or ""
+    raw_action = str(payload.get("action") or "").strip().lower()
+    summary_action = raw_action or summary.get("action") or "n/a"
+    label = summary["date"]
     if submitted_at:
-        label = submitted_at.replace("T", " ")[:16]
-
-    strategy_value: Optional[str] = None
-    for key in ("financial_strategy", "financial_strategy_file"):
-        raw_value = payload.get(key)
-        if isinstance(raw_value, str) and raw_value.strip():
-            strategy_value = _strategy_filename_only(raw_value)
-            break
-    if strategy_value is None:
-        raw_list = payload.get("financial_strategy_files")
-        if isinstance(raw_list, list):
-            for item in raw_list:
-                text = _strategy_filename_only(item)
-                if text:
-                    strategy_value = text
-                    break
-
+        label = str(submitted_at).replace("T", " ")[:16]
     return {
         "kind": "report",
         "label": label,
-        "date": session_date.isoformat(),
+        "date": summary["date"],
         "submitted_at": submitted_at or None,
-        "symbol": symbol,
-        "action": action,
-        "status": order_status,
-        "order_id": order_id,
-        "order_status": order_status,
-        "notional": notional,
-        "current_price": current_price,
-        "final_qty": final_qty,
-        "confidence": _to_optional_float(payload.get("confidence")),
-        "financial_strategy": strategy_value,
+        "symbol": summary["symbol"] or "-",
+        "action": summary_action,
+        "status": summary["status"] or "n/a",
+        "order_id": summary["order_id"] or "-",
+        "order_status": summary["status"] or "n/a",
+        "notional": summary.get("notional"),
+        "current_price": summary.get("current_price"),
+        "final_qty": summary.get("final_qty"),
+        "confidence": summary.get("confidence"),
+        "financial_strategy": summary.get("financial_strategy"),
+        "executed_write": summary.get("executed_write"),
         "source": path.name,
     }
 
@@ -2549,6 +2970,212 @@ def _recent_report_sessions(limit: int = 200) -> list[dict[str, Any]]:
             break
 
     return sessions
+
+
+def _history_record_timestamp(item: dict[str, Any]) -> datetime:
+    parsed = _parse_history_datetime(
+        item.get("submitted_at")
+        or item.get("timestamp")
+        or item.get("created_at")
+        or item.get("updated_at")
+        or item.get("filled_at")
+        or item.get("transaction_time")
+    )
+    if parsed is not None:
+        return parsed
+    record_date = _parse_timestamp_date(str(item.get("date") or "").strip())
+    if record_date is not None:
+        return datetime(record_date.year, record_date.month, record_date.day, tzinfo=timezone.utc)
+    return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _history_trade_notional(item: dict[str, Any]) -> Optional[float]:
+    """Return a positive executed BUY/SELL notional, otherwise ``None``."""
+    action = _history_action(item)
+    if action not in {"buy", "sell"}:
+        return None
+    notional = _history_notional(item)
+    if notional is None or notional <= 0:
+        return None
+
+    status = _history_status(item)
+    rejected_statuses = {
+        "rejected", "canceled", "cancelled", "expired", "failed",
+        "suspended", "stopped", "hold",
+    }
+    if status in rejected_statuses:
+        return None
+    if item.get("executed_write") is False:
+        return None
+    return abs(float(notional))
+
+
+def _history_record_key(item: dict[str, Any]) -> tuple[str, ...]:
+    order_id = str(item.get("order_id") or "").strip().lower()
+    if order_id and order_id not in {"-", "none", "null"}:
+        return ("order", order_id)
+
+    timestamp = _history_record_timestamp(item)
+    notional = _to_optional_float(item.get("notional"))
+    return (
+        "event",
+        str(item.get("date") or timestamp.date().isoformat()),
+        str(item.get("submitted_at") or timestamp.isoformat()),
+        str(item.get("symbol") or "").upper(),
+        _history_action(item),
+        _history_status(item),
+        f"{notional:.8f}" if notional is not None else "-",
+    )
+
+
+def _dedupe_history_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: dict[tuple[str, ...], dict[str, Any]] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        key = _history_record_key(record)
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = dict(record)
+            continue
+        # Prefer report metadata, but fill fields that are absent from it.
+        for field in (
+            "notional", "current_price", "final_qty", "confidence",
+            "financial_strategy", "executed_write",
+        ):
+            if existing.get(field) in (None, "") and record.get(field) not in (None, ""):
+                existing[field] = record[field]
+    return list(merged.values())
+
+
+def _load_portfolio_history_records(report_sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    records = [dict(item) for item in report_sessions if isinstance(item, dict)]
+    history_path = _REPORTS_DIR / "alpaca_orders_history.jsonl"
+    if not history_path.is_file():
+        return _dedupe_history_records(records)
+
+    try:
+        with history_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                try:
+                    payload = json.loads(line)
+                except (TypeError, ValueError):
+                    continue
+                record = _parse_history_record(payload, source=history_path.name)
+                if record is not None:
+                    record["kind"] = "order"
+                    records.append(record)
+    except OSError:
+        pass
+    return _dedupe_history_records(records)
+
+
+
+def _build_portfolio_historical_trends(
+    records: list[dict[str, Any]],
+    *,
+    today: Optional[date] = None,
+    fallback_strategy: str = "",
+) -> list[dict[str, Any]]:
+    """Build the stable five-day portfolio history contract for the UI.
+
+    The rows are ordered newest-first and always contain the previous five UTC
+    calendar days. Trades are counted from report metadata and the persisted
+    Alpaca order history, while the strategy is the newest strategy observed
+    for that day (carried forward when a day has no report session).
+    """
+    reference_day = today or datetime.now(timezone.utc).date()
+    day_keys = [
+        (reference_day - timedelta(days=offset)).isoformat()
+        for offset in range(1, PORTFOLIO_HISTORY_DAYS + 1)
+    ]
+    buckets: dict[str, dict[str, Any]] = {
+        key: {
+            "date": key,
+            "buy": 0.0,
+            "sell": 0.0,
+            "trades": 0,
+            "strategy": "",
+            "strategy_updated_at": float("-inf"),
+        }
+        for key in day_keys
+    }
+
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        record_date = _history_date(record)
+        if record_date not in buckets:
+            continue
+        bucket = buckets[record_date]
+
+        strategy = _history_strategy(record)
+        if strategy:
+            strategy_at = _history_record_timestamp(record).timestamp()
+            if strategy_at >= bucket["strategy_updated_at"]:
+                bucket["strategy"] = strategy
+                bucket["strategy_updated_at"] = strategy_at
+
+        notional = _history_trade_notional(record)
+        if notional is None:
+            continue
+        action = _history_action(record)
+        if action == "buy":
+            bucket["buy"] += notional
+        elif action == "sell":
+            bucket["sell"] += notional
+        else:
+            continue
+        bucket["trades"] += 1
+
+    fallback = _strategy_filename_only(fallback_strategy) if fallback_strategy else ""
+    carried_strategy = fallback
+    carried_strategy_source = "configured" if fallback else "none"
+    for day_key in reversed(day_keys):
+        bucket = buckets[day_key]
+        if bucket["strategy"]:
+            carried_strategy = bucket["strategy"]
+            carried_strategy_source = "report"
+        else:
+            bucket["strategy"] = carried_strategy
+        bucket["strategy_source"] = (
+            "report" if bucket["strategy_updated_at"] != float("-inf")
+            else ("carried_forward" if carried_strategy_source == "report" else carried_strategy_source)
+        )
+
+    rows: list[dict[str, Any]] = []
+    for index, day_key in enumerate(day_keys):
+        bucket = buckets[day_key]
+        net = float(bucket["sell"] - bucket["buy"])
+        if net > 0:
+            trend = "UP"
+        elif net < 0:
+            trend = "DOWN"
+        else:
+            trend = "FLAT"
+        if bucket["buy"] > bucket["sell"]:
+            bias = "BUY BIAS"
+        elif bucket["sell"] > bucket["buy"]:
+            bias = "SELL BIAS"
+        else:
+            bias = "FLAT"
+        rows.append(
+            {
+                "date": day_key,
+                "day_label": f"DAY{index + 1}",
+                "relative_label": "Yesterday" if index == 0 else f"{index + 1} days ago",
+                "buy_notional": float(bucket["buy"]),
+                "sell_notional": float(bucket["sell"]),
+                "net_notional": net,
+                "trend": trend,
+                "bias": bias,
+                "strategy": bucket["strategy"],
+                "strategy_source": bucket["strategy_source"],
+                "trades": int(bucket["trades"]),
+                "has_activity": bool(bucket["trades"]),
+            }
+        )
+    return rows
 
 
 def _fallback_buy_notional_today() -> Optional[float]:
@@ -3886,6 +4513,12 @@ async def get_trading_portfolio() -> dict[str, Any]:
 
         recent_sessions = _recent_report_sessions(limit=400)
         session_history = [current_session, *recent_sessions]
+        history_records = _load_portfolio_history_records(recent_sessions)
+        fallback_strategy = selected_strategy if strategy_enabled else "default (Prompt only)"
+        historical_trends = _build_portfolio_historical_trends(
+            history_records,
+            fallback_strategy=fallback_strategy,
+        )
 
         return {
             "success": True,
@@ -3913,6 +4546,7 @@ async def get_trading_portfolio() -> dict[str, Any]:
                 "orders_today": guardrails.get("orders_today"),
             },
             "session_history": session_history,
+            "historical_trends": historical_trends,
             "financial_strategy": {
                 "enabled": strategy_enabled,
                 "selected": selected_strategy,

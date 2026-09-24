@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HB UI System Status</title>
+  <style>
+    :root {
+      --bg: #050a10;
+      --bg2: #0a121c;
+      --text: #d7e6f2;
+      --muted: #7d93a6;
+      --amber: #ffb000;
+      /* Solaris-like light blue frame */
+      --solar: #7fd8ff;
+      --solar-soft: #a9d5ff;
+      --solar-dim: #2b4d66;
+      --solar-glow: rgba(127, 216, 255, 0.28);
+      --ok: #8fe3a4;
+      --warn: #ffd166;
+      --bad: #ff6b6b;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(900px 420px at 12% -10%, rgba(30, 96, 132, 0.35), transparent 70%),
+        radial-gradient(760px 420px at 92% 112%, rgba(24, 74, 108, 0.32), transparent 72%),
+        var(--bg);
+      color: var(--text);
+      font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 12px;
+    }
+    /* ---- Solaris frame ---- */
+    .frame {
+      max-width: 1320px;
+      margin: 0 auto;
+      height: calc(100vh - 24px);
+      display: flex;
+      flex-direction: column;
+      border: 2px solid var(--solar);
+      border-radius: 12px;
+      background: linear-gradient(180deg, rgba(12, 24, 36, 0.92), rgba(7, 14, 22, 0.96));
+      box-shadow:
+        0 0 0 1px rgba(169, 213, 255, 0.25) inset,
+        0 0 22px var(--solar-glow),
+        0 22px 48px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+    .frame-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--solar-dim);
+      background: linear-gradient(180deg, rgba(28, 62, 88, 0.55), rgba(12, 26, 38, 0.35));
+    }
+    .frame-title {
+      color: var(--solar);
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      text-shadow: 0 0 10px var(--solar-glow);
+      font-size: 13px;
+    }
+    .frame-sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .frame-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill {
+      border: 1px solid var(--solar-dim);
+      background: rgba(16, 32, 46, 0.7);
+      color: var(--solar-soft);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+    .pill.ok { color: var(--ok); border-color: #2f6b48; }
+    .pill.bad { color: var(--bad); border-color: #6d3232; }
+    .btn {
+      border: 1px solid var(--solar-dim);
+      background: linear-gradient(180deg, #17324a, #102333);
+      color: var(--solar-soft);
+      padding: 5px 11px;
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: var(--solar); color: var(--solar); }
+    /* ---- halves ---- */
+    .half { display: flex; flex-direction: column; min-height: 0; padding: 10px 12px; }
+    .half.top { flex: 1 1 50%; border-bottom: 1px solid var(--solar-dim); }
+    .half.bottom { flex: 1 1 50%; }
+    .half-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--solar);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .half-head .hint { color: var(--muted); letter-spacing: 0.02em; text-transform: none; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 9px;
+      overflow: auto;
+      padding-right: 2px;
+    }
+    .kpi-card {
+      background: var(--bg2);
+      border: 1px solid var(--solar-dim);
+      border-radius: 8px;
+      padding: 10px;
+      position: relative;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 3px;
+      background: var(--solar);
+      border-radius: 8px 0 0 8px;
+      opacity: 0.75;
+    }
+    .kpi-card h3 {
+      margin: 0 0 8px 4px;
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+    .kpi-card .value {
+      margin-left: 4px;
+      font-size: 30px;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--amber);
+    }
+    .kpi-card .value.solar { color: var(--solar); }
+    .kpi-card.failed .value { color: var(--bad); }
+    .kpi-card.rate .value { color: var(--muted); }
+    .kpi-card.rate.good .value { color: var(--ok); }
+    .kpi-card.rate.warn .value { color: var(--warn); }
+    .kpi-card.rate.bad .value { color: var(--bad); }
+    .kpi-card .hint { margin: 6px 0 0 4px; color: var(--muted); font-size: 10px; }
+    /* ---- docker container tiles ---- */
+    .monitor-band {
+      flex: 0 0 auto;
+      padding: 8px 12px 10px;
+      border-bottom: 1px solid var(--solar-dim);
+    }
+    .monitor-meta {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .monitor-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .monitor-card {
+      min-width: 0;
+      padding: 7px 8px;
+      border: 1px solid var(--solar-dim);
+      border-radius: 6px;
+      background: var(--bg2);
+    }
+    .monitor-card.is-ok { border-color: rgba(143, 227, 164, 0.5); }
+    .monitor-card.is-bad { border-color: rgba(255, 107, 107, 0.5); }
+    .monitor-card-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      margin-bottom: 5px;
+    }
+    .monitor-led {
+      width: 8px;
+      height: 8px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    }
+    .monitor-led.ok {
+      background: var(--ok);
+      box-shadow: 0 0 7px var(--ok);
+    }
+    .monitor-led.bad {
+      background: var(--bad);
+      box-shadow: 0 0 7px var(--bad);
+    }
+    .monitor-card h3 {
+      min-width: 0;
+      margin: 0;
+      overflow: hidden;
+      color: var(--solar-soft);
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .monitor-state {
+      display: block;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 10px;
+      text-overflow: ellipsis;
+      text-transform: lowercase;
+      white-space: nowrap;
+    }
+    .monitor-card.is-ok .monitor-state { color: var(--ok); }
+    .monitor-card.is-bad .monitor-state { color: var(--bad); }
+    @media (max-width: 980px) {
+      .monitor-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 620px) {
+      .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .monitor-band .half-head { align-items: flex-start; flex-direction: column; }
+      .monitor-meta { justify-content: flex-start; }
+    }
+    /* ---- terminal ---- */
+    .term-shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--solar-dim);
+      border-radius: 8px;
+      background: #04080d;
+      overflow: hidden;
+    }
+    .term-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-bottom: 1px solid var(--solar-dim);
+      background: rgba(18, 38, 54, 0.6);
+      color: var(--solar-soft);
+      font-size: 11px;
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .dot.r { background: #ff5f57; }
+    .dot.y { background: #febc2e; }
+    .dot.g { background: #28c840; }
+    .term-path { color: var(--muted); }
+    pre#term {
+      flex: 1;
+      margin: 0;
+      padding: 12px;
+      overflow: auto;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #cfe4f5;
+      white-space: pre;
+      tab-size: 4;
+    }
+    .footer {
+      padding: 6px 14px;
+      border-top: 1px solid var(--solar-dim);
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      background: rgba(10, 22, 32, 0.6);
+      flex-wrap: wrap;
+    }
+    .footer a { color: var(--solar-soft); text-decoration: none; }
+    .footer a.brand-link { color: var(--amber); }
+    .footer a:hover { color: var(--amber); text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <div class="frame-head">
+      <div>
+        <div class="frame-title">SYSTEM STATUS</div>
+        <div class="frame-sub">background hermes processes, running scripts + main docker stack</div>
+      </div>
+      <div class="frame-tools">
+        <span id="cron-pill" class="pill">cron: --</span>
+        <span id="host-pill" class="pill">host: --</span>
+        <span id="countdown-pill" class="pill">next in 60s</span>
+        <button id="refresh-now" class="btn" type="button">Refresh</button>
+      </div>
+    </div>
+
+    <section class="half top">
+      <div class="half-head">
+        <span>Statistics</span>
+        <span class="hint">success rate from investment cycles &mdash; same source as Reports</span>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <h3>success investment_cycles</h3>
+          <div id="kpi-success-cycles" class="value">-</div>
+          <div class="hint">reports/investment_analysis_cycle_*.json</div>
+        </div>
+        <div class="kpi-card failed">
+          <h3>failed investment_cycles</h3>
+          <div id="kpi-failed-cycles" class="value">-</div>
+          <div class="hint">reports/failed_watchlist_report_cycle_*.json</div>
+        </div>
+        <div id="kpi-rate-card" class="kpi-card rate">
+          <h3>success rate</h3>
+          <div id="kpi-success-rate" class="value">-</div>
+          <div class="hint">based on investment cycles</div>
+        </div>
+        <div class="kpi-card">
+          <h3>hermes background processes</h3>
+          <div id="kpi-hermes" class="value solar">-</div>
+          <div class="hint">running in background right now</div>
+        </div>
+        <div class="kpi-card">
+          <h3>running script processes</h3>
+          <div id="kpi-scripts" class="value solar">-</div>
+          <div class="hint">daily_investment_watchlist_report_generator.sh</div>
+        </div>
+        <div class="kpi-card">
+          <h3>max parallel tasks</h3>
+          <div id="kpi-maxpar" class="value solar">-</div>
+          <div class="hint">MAX_PARAREL_CRONTASKS_RUN</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="monitor-band" aria-labelledby="docker-monitor-title">
+      <div class="half-head">
+        <span id="docker-monitor-title">Docker containers</span>
+        <div class="monitor-meta">
+          <span id="docker-socket" class="hint">main stack status: checking...</span>
+          <span id="docker-summary" class="pill">- / 7 online</span>
+        </div>
+      </div>
+      <div class="monitor-grid" role="list" aria-live="polite">
+        <article class="monitor-card is-bad" data-container="investment-analyst-api" role="listitem" aria-label="investment-analyst-api: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="investment-analyst-api">investment-analyst-api</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="alpaca-mcp" role="listitem" aria-label="alpaca-mcp: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="alpaca-mcp">alpaca-mcp</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="workspace-mcp" role="listitem" aria-label="workspace-mcp: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="workspace-mcp">workspace-mcp</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="mcp-toolbox" role="listitem" aria-label="mcp-toolbox: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="mcp-toolbox">mcp-toolbox</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="hermes" role="listitem" aria-label="hermes: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="hermes">hermes</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="stdio-terminal" role="listitem" aria-label="stdio-terminal: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="stdio-terminal">stdio-terminal</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="workspace" role="listitem" aria-label="workspace: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="workspace">workspace</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+      </div>
+    </section>
+
+    <section class="half bottom">
+      <div class="half-head">
+        <span>Terminal &mdash; health_check_crontab.sh</span>
+        <span id="term-meta" class="hint">reports/.cron_state/health_check_crontab.log</span>
+      </div>
+      <div class="term-shell">
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span>health_check_crontab.sh &mdash; output</span>
+          <span id="term-updated" class="term-path">waiting for first cycle...</span>
+        </div>
+        <pre id="term">Loading...</pre>
+      </div>
+    </section>
+
+    <div class="footer">
+      <span>sources: scripts/health_check_crontab.sh + /api/stack/docker-status</span>
+      <span>(c) 2026 <a class="brand-link" href="https://honeybarrel.org">HONEY-BARREL Labs</a> * <a href="/ui/">UI DASHBOARD</a></span>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const REFRESH_MS = 60000;
+      const LOG_URL = '/reports/file/.cron_state/health_check_crontab.log';
+      const KPI_URL = '/api/reports/investment-cycles-kpi';
+      const DOCKER_URL = '/api/stack/docker-status';
+
+      const el = (id) => document.getElementById(id);
+      const cronPill = el('cron-pill');
+      const hostPill = el('host-pill');
+      const countdownPill = el('countdown-pill');
+      const termEl = el('term');
+      const termUpdated = el('term-updated');
+      const rateCard = el('kpi-rate-card');
+      const dockerSummary = el('docker-summary');
+      const dockerSocket = el('docker-socket');
+      const dockerCards = Array.from(document.querySelectorAll('.monitor-card[data-container]'));
+
+      function setDockerCard(card, ok, state) {
+        const stateText = String(state || 'unknown');
+        card.classList.toggle('is-ok', ok);
+        card.classList.toggle('is-bad', !ok);
+
+        const led = card.querySelector('.monitor-led');
+        if (led) {
+          led.className = 'monitor-led ' + (ok ? 'ok' : 'bad');
+        }
+
+        const stateEl = card.querySelector('.monitor-state');
+        if (stateEl) stateEl.textContent = stateText;
+
+        const name = card.getAttribute('data-container') || 'container';
+        card.setAttribute('aria-label', `${name}: ${stateText}`);
+      }
+
+      function dockerStateLabel(item, socketAvailable) {
+        if (!item) return socketAvailable ? 'not reported' : 'socket unavailable';
+
+        const status = String(item.status || '').replace(/_/g, ' ').trim()
+          || (item.running ? 'running' : 'stopped');
+        const health = String(item.health || '').trim().toLowerCase();
+        return health && health !== 'none' ? `${status} / ${health}` : status;
+      }
+
+      function renderDockerStatus(payload) {
+        const socketAvailable = Boolean(payload.docker_socket_available);
+        const rows = Array.isArray(payload.containers) ? payload.containers : [];
+        const rowByName = new Map(
+          rows
+            .filter((row) => row && typeof row === 'object')
+            .map((row) => [String(row.name || ''), row])
+        );
+
+        let online = 0;
+        for (const card of dockerCards) {
+          const name = card.getAttribute('data-container') || '';
+          const item = rowByName.get(name);
+          const health = item && item.health != null
+            ? String(item.health).trim().toLowerCase()
+            : '';
+          const ok = Boolean(item && item.running && (!health || health === 'healthy'));
+          if (ok) online += 1;
+          setDockerCard(card, ok, dockerStateLabel(item, socketAvailable));
+        }
+
+        if (dockerSummary) {
+          setPill(
+            dockerSummary,
+            `${online} / ${dockerCards.length} online`,
+            online === dockerCards.length ? 'ok' : 'bad'
+          );
+        }
+        if (dockerSocket) {
+          dockerSocket.textContent = 'main stack status: ' + (socketAvailable ? 'available' : 'unavailable');
+        }
+      }
+
+      function renderDockerUnavailable() {
+        for (const card of dockerCards) {
+          setDockerCard(card, false, 'status unavailable');
+        }
+        if (dockerSummary) {
+          setPill(dockerSummary, `- / ${dockerCards.length} online`, 'bad');
+        }
+        if (dockerSocket) dockerSocket.textContent = 'main stack status: unavailable';
+      }
+
+      async function loadDocker() {
+        try {
+          const resp = await fetch(DOCKER_URL, { cache: 'no-store' });
+          const payload = await resp.json();
+          if (!resp.ok || !payload || payload.success !== true) {
+            throw new Error('docker status unavailable');
+          }
+          renderDockerStatus(payload);
+        } catch (err) {
+          renderDockerUnavailable();
+        }
+      }
+
+      function setPill(node, text, kind) {
+        if (!node) return;
+        node.textContent = text;
+        node.classList.remove('ok', 'bad');
+        if (kind) node.classList.add(kind);
+      }
+
+      function applyRateColor(value) {
+        if (!rateCard) return;
+        rateCard.classList.remove('good', 'warn', 'bad');
+        if (!Number.isFinite(value)) return;
+        if (value > 60) { rateCard.classList.add('good'); return; }
+        if (value >= 40) { rateCard.classList.add('warn'); return; }
+        rateCard.classList.add('bad');
+      }
+
+      // Parse "SUMMARY KEY=VALUE" lines published by health_check_crontab.sh.
+      function parseSummary(text) {
+        const out = {};
+        text.split('\n').forEach((line) => {
+          const m = line.match(/^SUMMARY\s+([A-Z_]+)=(.*)$/);
+          if (m) out[m[1]] = m[2].trim();
+        });
+        return out;
+      }
+
+      async function loadKpi() {
+        try {
+          const resp = await fetch(KPI_URL, { cache: 'no-store' });
+          const data = await resp.json();
+          if (!resp.ok || !data || data.success !== true) throw new Error('kpi unavailable');
+          const success = Number(data.success_investment_cycles ?? 0);
+          const failed = Number(data.failed_investment_cycles ?? 0);
+          const rate = Number(data.success_rate_percent ?? 0.0);
+          el('kpi-success-cycles').textContent = String(success);
+          el('kpi-failed-cycles').textContent = String(failed);
+          el('kpi-success-rate').textContent = rate + '%';
+          applyRateColor(rate);
+        } catch (err) {
+          el('kpi-success-cycles').textContent = '-';
+          el('kpi-failed-cycles').textContent = '-';
+          el('kpi-success-rate').textContent = '-';
+          applyRateColor(NaN);
+        }
+      }
+
+      async function loadTerminal() {
+        try {
+          const resp = await fetch(LOG_URL, { cache: 'no-store' });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const text = await resp.text();
+          const stick = termEl.scrollTop + termEl.clientHeight >= termEl.scrollHeight - 24;
+          termEl.textContent = text || 'Waiting for the first cycle from scripts/health_check_crontab.sh ...';
+
+          const summary = parseSummary(text);
+          el('kpi-hermes').textContent = summary.HERMES_BG_COUNT ?? '-';
+          el('kpi-scripts').textContent = summary.RUNNING_SCRIPT_COUNT ?? '-';
+          el('kpi-maxpar').textContent = summary.MAX_PARALLEL_TASKS ?? '-';
+
+          const cronState = (summary.CRON_SERVICE || '').toLowerCase();
+          setPill(cronPill, 'cron: ' + (cronState || 'unknown'),
+            cronState === 'active' ? 'ok' : (cronState ? 'bad' : null));
+          if (summary.WORKSPACE_DIR) {
+            hostPill.textContent = 'workspace: ' + summary.WORKSPACE_DIR.split('/').filter(Boolean).pop();
+          }
+          if (summary.GENERATED_AT) {
+            termUpdated.textContent = 'cycle: ' + summary.GENERATED_AT;
+          }
+          if (stick) termEl.scrollTop = termEl.scrollHeight;
+        } catch (err) {
+          termEl.textContent = 'health_check_crontab.log not available yet.\n'
+            + 'Start the publisher on the host:\n\n'
+            + '  cd ' + '/home/me/HoneyBarrel/honey-barrel-dev/workspace' + '\n'
+            + '  ./scripts/health_check_crontab.sh\n\n'
+            + 'Error: ' + String(err && err.message ? err.message : err);
+          el('kpi-hermes').textContent = '-';
+          el('kpi-scripts').textContent = '-';
+          el('kpi-maxpar').textContent = '-';
+        }
+      }
+
+      let countdown = REFRESH_MS / 1000;
+      let inFlight = false;
+
+      async function refreshAll() {
+        if (inFlight) return;
+        inFlight = true;
+        await Promise.all([loadKpi(), loadTerminal(), loadDocker()]);
+        countdown = REFRESH_MS / 1000;
+        inFlight = false;
+      }
+
+      function tick() {
+        countdown -= 1;
+        if (countdown <= 0) {
+          countdown = REFRESH_MS / 1000;
+          refreshAll();
+        }
+        if (countdownPill) countdownPill.textContent = 'next in ' + Math.max(0, countdown) + 's';
+      }
+
+      const refreshBtn = el('refresh-now');
+      if (refreshBtn) refreshBtn.addEventListener('click', () => refreshAll());
+
+      refreshAll();
+      setInterval(tick, 1000);
+    })();
+  </script>
+</body>
+</html>

@@ -189,6 +189,13 @@ services:
       context: ./investment-analyst-api
       dockerfile: Dockerfile
 
+      # Host id mapping for the CRONTABS page (see docker-watchdog notes in
+      # scripts/). Defaults match this host: me=1000:1000, crontab group=987.
+      args:
+        HOST_UID: "${HOST_UID:-1000}"
+        HOST_GID: "${HOST_GID:-1000}"
+        CRONTAB_GID: "${CRONTAB_GID:-987}"
+
     mem_limit: "2g"
     memswap_limit: "2g"
     cpus: "4.0"
@@ -226,6 +233,9 @@ services:
       STACK_ENV_FILE: "/workspace/.env"
       DOCKER_SOCKET_PATH: "/var/run/docker.sock"
       ALPACA_MCP_CONTAINER_NAME: "alpaca-mcp"
+      # CRONTABS page: where the real system crontab lives. The spool is mounted
+      # below so `crontab -l` / `crontab -u USER -` (i.e. `crontab -e`) work.
+      CRONTAB_SPOOL_DIR: "/var/spool/cron/crontabs"
       PROVIDER: "${PROVIDER:-custom}"
       OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-localhost}"
       OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://localhost/18001}" 
@@ -236,6 +246,10 @@ services:
       - ./.env:/workspace/.env
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/workspace
+      # Host cron spool (rw): enables `crontab -e`-equivalent editing of the
+      # system crontab from the CRONTABS page. api.py normalizes ownership
+      # after every write so the host daemon keeps accepting the file.
+      - /var/spool/cron/crontabs:/var/spool/cron/crontabs
 
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -463,14 +477,14 @@ services:
       HOSTNAME: "hermes-honey-barrel"
       GATEWAY_ALLOW_ALL_USERS: "true"
       TELEGRAM_ALLOWED_USERS: "hermes_mbednarski_bot"
-      OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-localhost}"
-      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://host.docker.internal:11435}"
+      OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-192.168.1.2}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://192.168.1.2:11434}"
       # Pin the model Hermes asks Ollama for. `HERMES_INFERENCE_MODEL` is the
       # documented Hermes runtime override; `OLLAMA_MODEL` is kept for any
       # internal helper that reads the bare ollama-style name. Mirrors the
       # `OPENCLAW_PRIMARY_MODEL` pattern used above.
       PROVIDER: "${PROVIDER:-custom}"
-      HERMES_INFERENCE_MODEL: "ollama/${OLLAMA_MODEL:-gemma4-hermes:latest}"
+      HERMES_INFERENCE_MODEL: "${HERMES_INFERENCE_MODEL:-gemma4-hermes:latest}"
       OLLAMA_MODEL: "${OLLAMA_MODEL:-gemma4-hermes:latest}"
       HERMES_LOG_LEVEL: "ERROR"
 

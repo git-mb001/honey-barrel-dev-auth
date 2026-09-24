@@ -651,7 +651,7 @@
     <section class="panel">
       <div class="panel-h">
         <span class="title">Historical Trends</span>
-        <span class="muted">live snapshot, refreshed with Live Today</span>
+        <span class="muted">up to 5 days back · trends + strategy</span>
       </div>
       <div class="session-history-body" id="session-history-wrap">
         <div class="muted">loading...</div>
@@ -1341,7 +1341,7 @@
         const net = bucket.sell - bucket.buy;
         const trend = net > 0 ? 'UP' : (net < 0 ? 'DOWN' : 'FLAT');
         const bias = bucket.buy > bucket.sell ? 'BUY BIAS' : (bucket.sell > bucket.buy ? 'SELL BIAS' : 'FLAT');
-        const relativeLabel = idx === 0 ? 'Yesterday' : (idx === 1 ? 'Ereyesterday' : `${idx + 1} days ago`);
+        const relativeLabel = idx === 0 ? 'Yesterday' : `${idx + 1} days ago`;
         const isImprecise = bucket.buy_components > bucket.sell_components;
         return {
           dayLabel: `DAY${idx + 1}`,
@@ -1361,6 +1361,26 @@
       });
     }
 
+    function normalizeHistoricalTrend(item, index) {
+      const buy = numeric(item && (item.buy_notional ?? item.buy), 0);
+      const sell = numeric(item && (item.sell_notional ?? item.sell), 0);
+      const net = numeric(item && item.net_notional, sell - buy);
+      return {
+        ...(item || {}),
+        dayLabel: String(item && (item.dayLabel || item.day_label) || ('DAY' + (index + 1))),
+        relativeLabel: String(item && (item.relativeLabel || item.relative_label) || item.date || ''),
+        date: String(item && item.date || ''),
+        buy_notional: buy,
+        sell_notional: sell,
+        net_notional: net,
+        trend: String(item && item.trend || 'FLAT'),
+        bias: String(item && item.bias || 'FLAT'),
+        strategy: String(item && item.strategy || ''),
+        trades: numeric(item && item.trades, 0),
+        has_activity: Boolean(item && item.has_activity),
+      };
+    }
+
     function renderSessionHistory(payload) {
       const wrap = document.getElementById('session-history-wrap');
       if (!wrap) return;
@@ -1369,7 +1389,10 @@
       const daySummary = payload.day_summary || {};
       const liveItem = history.find((item) => String(item && item.kind || '').toLowerCase() === 'live') || {};
       const reportHistory = history.filter((item) => String(item && item.kind || '').toLowerCase() === 'report');
-      const aggregated = aggregateHistoricalTrends(reportHistory);
+      const apiHistory = Array.isArray(payload.historical_trends) ? payload.historical_trends : null;
+      const aggregated = (apiHistory && apiHistory.length
+        ? apiHistory.map(normalizeHistoricalTrend)
+        : aggregateHistoricalTrends(reportHistory));
       const buy = numeric(liveItem.buy_notional ?? liveItem.buy_notional_today, numeric(daySummary.buy_notional_today, 0));
       const sell = numeric(liveItem.sell_notional ?? liveItem.sell_notional_today, numeric(daySummary.sell_notional_today, 0));
       const net = Number.isFinite(buy) && Number.isFinite(sell) ? (sell - buy) : 0;
@@ -1408,16 +1431,16 @@
           + '<td class="num ' + daySellClass + '">' + cssEsc(fmtMoney(item.sell_notional)) + '</td>'
           + '<td class="num ' + dayNetClass + '">' + cssEsc(fmtMoney(item.net_notional)) + '</td>'
           + '<td><span class="trend-pill ' + cssEsc(dayTrendClass) + '">' + cssEsc(String(item.trend || 'FLAT') + ' / ' + String(item.bias || 'FLAT')) + '</span></td>'
-          + '<td class="strategy">' + cssEsc(item.strategy || 'n/a (no report session)') + '</td>'
+          + '<td class="strategy">' + cssEsc(item.strategy || 'n/a (no strategy reported)') + '</td>'
           + '</tr>';
       });
 
       wrap.innerHTML = '<div class="history-table-wrap">'
         + '<table class="history-table">'
-        + '<thead><tr><th>Day</th><th>Buy (live)</th><th>Sell (live)</th><th>Net</th><th>Trend</th><th>Strategy</th></tr></thead>'
+        + '<thead><tr><th>Day</th><th>Buy</th><th>Sell</th><th>Net</th><th>Trend</th><th>Strategy</th></tr></thead>'
         + '<tbody>' + rows + '</tbody>'
         + '</table>'
-        + '<div class="muted" style="margin-top:8px; font-size:11px;">source: ' + cssEsc(source) + ' + investment_analysis_cycle_*.json</div>'
+        + '<div class="muted" style="margin-top:8px; font-size:11px;">5-day history · source: ' + cssEsc(source) + ' + investment_analysis_cycle_*.json + alpaca_orders_history.jsonl</div>'
         + '</div>';
     }
 
