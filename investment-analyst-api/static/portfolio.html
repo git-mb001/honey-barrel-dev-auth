@@ -100,6 +100,9 @@
       min-width: 0;
       overflow: hidden;
     }
+    .kpi-strip.secondary {
+      margin-top: 4px;
+    }
     .kpi {
       border: 1px solid var(--border);
       background: rgba(17, 22, 29, 0.58);
@@ -733,6 +736,9 @@
 
     function hydratePriceHistory(rawMap) {
       priceHistory.clear();
+      // Cached points are already historical samples, so reset the sample clock
+      // and let the next poll decide when to append.
+      lastSampleAt.clear();
       if (!rawMap || typeof rawMap !== 'object') return;
       Object.entries(rawMap).forEach(([symbol, values]) => {
         if (!Array.isArray(values)) return;
@@ -762,15 +768,15 @@
 
         if (!cleaned.length) return;
 
-        // Always preserve trend_history from backend — it shows historical bars
-        // regardless of whether market is open or current price is updating
+        // Seed ONLY into an empty series. trend_history is 1Min bars, so while
+        // the market is closed (or between bars) the backend returns the exact
+        // same array on every poll. Re-seeding unconditionally therefore pinned
+        // the chart to a frozen shape and threw away every live tick collected
+        // since page load, so the sparkline never advanced in time.
         const existing = priceHistory.get(key) || [];
-        const existingHasLiveUpdates = existing.length > cleaned.length;
-        
-        if (!existingHasLiveUpdates || cleaned.length > 0) {
-          // Use backend trend data if we don't have live updates, or merge
-          priceHistory.set(key, cleaned);
-        }
+        if (existing.length > 0) return;
+
+        priceHistory.set(key, cleaned);
       });
     }
 
@@ -837,8 +843,15 @@
       renderSessionHistory(payload);
     }
 
+    // Sample on a price change, and at least this often even when the quote is
+    // flat, so the sparkline keeps advancing in time instead of freezing on an
+    // unchanged last value (common while the market is closed).
+    const SAMPLE_INTERVAL_MS = 15000;
+    const lastSampleAt = new Map();
+
     function updatePriceHistory(positions) {
       const seen = new Set();
+      const now = Date.now();
       positions.forEach((p) => {
         const symbol = String((p && p.symbol) || '').toUpperCase();
         if (!symbol) return;
@@ -861,17 +874,24 @@
 
         const history = priceHistory.get(symbol) || [];
         const last = history.length ? history[history.length - 1] : null;
-        if (last == null || Math.abs(last - px) > 1e-8) {
+        const priceChanged = last == null || Math.abs(last - px) > 1e-8;
+        const dueForSample = now - (Number(lastSampleAt.get(symbol)) || 0) >= SAMPLE_INTERVAL_MS;
+
+        if (priceChanged || dueForSample) {
           history.push(px);
           if (history.length > HISTORY_LIMIT) history.shift();
           priceHistory.set(symbol, history);
+          lastSampleAt.set(symbol, now);
         }
       });
 
       // Only remove symbols that are no longer in positions
       // Keep trend data for all positions, even if their current price is unavailable
       Array.from(priceHistory.keys()).forEach((symbol) => {
-        if (!seen.has(symbol)) priceHistory.delete(symbol);
+        if (!seen.has(symbol)) {
+          priceHistory.delete(symbol);
+          lastSampleAt.delete(symbol);
+        }
       });
     }
 

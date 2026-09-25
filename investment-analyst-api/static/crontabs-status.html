@@ -116,9 +116,14 @@
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
       gap: 9px;
+      flex: 1 1 auto;
+      min-height: 0;
       overflow: auto;
       padding-right: 2px;
     }
+    /* second KPI row: portfolio tiles copied from PORTFOLIO
+       ("Portfolio // Alpaca Comparison") minus ALPACA CASH */
+    .kpi-grid.secondary { margin-top: 9px; }
     .kpi-card {
       background: var(--bg2);
       border: 1px solid var(--solar-dim);
@@ -150,6 +155,8 @@
       color: var(--amber);
     }
     .kpi-card .value.solar { color: var(--solar); }
+    .kpi-card .value.up { color: var(--ok); }
+    .kpi-card .value.down { color: var(--bad); }
     .kpi-card.failed .value { color: var(--bad); }
     .kpi-card.rate .value { color: var(--muted); }
     .kpi-card.rate.good .value { color: var(--ok); }
@@ -261,6 +268,7 @@
     .dot.y { background: #febc2e; }
     .dot.g { background: #28c840; }
     .term-path { color: var(--muted); }
+    .term-path.stale { color: var(--bad); font-weight: 700; }
     pre#term {
       flex: 1;
       margin: 0;
@@ -273,6 +281,11 @@
       white-space: pre;
       tab-size: 4;
     }
+    pre#term a.log-link {
+      color: var(--solar-soft);
+      text-decoration: none;
+    }
+    pre#term a.log-link:hover { color: var(--amber); text-decoration: underline; }
     .footer {
       padding: 6px 14px;
       border-top: 1px solid var(--solar-dim);
@@ -339,6 +352,43 @@
           <h3>max parallel tasks</h3>
           <div id="kpi-maxpar" class="value solar">-</div>
           <div class="hint">MAX_PARAREL_CRONTASKS_RUN</div>
+        </div>
+      </div>
+
+      <div class="half-head" style="margin-top: 9px;">
+        <span>Portfolio // Alpaca Comparison</span>
+        <span class="hint">live Alpaca account &mdash; same source as the PORTFOLIO page</span>
+      </div>
+      <div class="kpi-grid secondary">
+        <div class="kpi-card">
+          <h3>equity</h3>
+          <div id="pf-kpi-equity" class="value">-</div>
+          <div class="hint">account.equity</div>
+        </div>
+        <div class="kpi-card">
+          <h3>equity &Delta; 1d</h3>
+          <div id="pf-kpi-day-change" class="value">-</div>
+          <div class="hint">vs previous close</div>
+        </div>
+        <div class="kpi-card">
+          <h3>equity &Delta; 1d %</h3>
+          <div id="pf-kpi-day-change-pct" class="value">-</div>
+          <div class="hint">vs previous close</div>
+        </div>
+        <div class="kpi-card">
+          <h3>portfolio value</h3>
+          <div id="pf-kpi-portfolio-value" class="value solar">-</div>
+          <div class="hint">account.portfolio_value</div>
+        </div>
+        <div class="kpi-card">
+          <h3>buying power</h3>
+          <div id="pf-kpi-buying-power" class="value solar">-</div>
+          <div class="hint">account.buying_power</div>
+        </div>
+        <div class="kpi-card">
+          <h3>open positions</h3>
+          <div id="pf-kpi-open-positions" class="value solar">-</div>
+          <div class="hint">open positions right now</div>
         </div>
       </div>
     </section>
@@ -431,6 +481,8 @@
       const LOG_URL = '/reports/file/.cron_state/health_check_crontab.log';
       const KPI_URL = '/api/reports/investment-cycles-kpi';
       const DOCKER_URL = '/api/stack/docker-status';
+      const PORTFOLIO_URL = '/api/trading/portfolio';
+      const PORTFOLIO_TIMEOUT_MS = 15000;
 
       const el = (id) => document.getElementById(id);
       const cronPill = el('cron-pill');
@@ -551,6 +603,49 @@
         return out;
       }
 
+      // The publisher (scripts/health_check_crontab.sh) refreshes this log every
+      // 60s. Re-fetching a frozen file still "succeeds", so the age has to be
+      // shown explicitly: a cycle older than 2 refresh windows means the
+      // publisher is gone, and the rest of the page is stale too.
+      const STALE_AFTER_MS = REFRESH_MS * 2;
+      // Keep the publisher's own timestamp string for display. Re-formatting it
+      // (e.g. via toISOString) would convert it to UTC and make the label
+      // disagree with both the host clock and the raw log body below it.
+      let lastCycleLabel = null;
+      let lastCycleAt = null;
+
+      function formatAge(ms) {
+        const s = Math.max(0, Math.floor(ms / 1000));
+        if (s < 60) return s + 's ago';
+        const m = Math.floor(s / 60);
+        if (m < 60) return m + 'm ago';
+        const h = Math.floor(m / 60);
+        if (h < 24) return h + 'h ' + (m % 60) + 'm ago';
+        return Math.floor(h / 24) + 'd ' + (h % 24) + 'h ago';
+      }
+
+      // Renders the cycle stamp. `label` is shown verbatim; `ts` drives the age.
+      function renderCycleAge(label, ts) {
+        if (!termUpdated) return;
+        if (!Number.isFinite(ts)) {
+          termUpdated.classList.remove('stale');
+          termUpdated.textContent = 'cycle: ' + label;
+          return;
+        }
+        lastCycleLabel = label;
+        lastCycleAt = ts;
+        const age = Date.now() - ts;
+        const stale = age > STALE_AFTER_MS;
+        termUpdated.classList.toggle('stale', stale);
+        termUpdated.textContent = 'cycle: ' + label
+          + ' (' + formatAge(age) + (stale ? ' — publisher stalled' : '') + ')';
+        termUpdated.title = stale
+          ? 'The health_check_crontab.sh publisher has not published a new cycle within '
+            + Math.round(STALE_AFTER_MS / 1000) + 's. Re-enable it with:'
+            + ' ./scripts/health_check_crontab.sh --install-cron'
+          : 'Last cycle published by scripts/health_check_crontab.sh';
+      }
+
       async function loadKpi() {
         try {
           const resp = await fetch(KPI_URL, { cache: 'no-store' });
@@ -571,13 +666,156 @@
         }
       }
 
+      // ---- Portfolio tiles (copied from PORTFOLIO page: "Portfolio // Alpaca
+      // Comparison") rendered with this page's own kpi-card style/size.
+      // ALPACA CASH is intentionally not part of this row.
+      const PORTFOLIO_KPI_IDS = {
+        equity: 'pf-kpi-equity',
+        dayChange: 'pf-kpi-day-change',
+        dayChangePct: 'pf-kpi-day-change-pct',
+        portfolioValue: 'pf-kpi-portfolio-value',
+        buyingPower: 'pf-kpi-buying-power',
+        openPositions: 'pf-kpi-open-positions',
+      };
+
+      const fmtMoney = (value) => Number.isFinite(Number(value))
+        ? '$' + Number(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '-';
+      const fmtPct = (value) => Number.isFinite(Number(value))
+        ? (Number(value) * 100).toFixed(2) + '%'
+        : '-';
+      const fmtSigned = (value, formatter) => Number(value) > 0 ? '+' + formatter(value) : formatter(value);
+
+      function pnlTone(value) {
+        const num = Number(value);
+        if (!Number.isFinite(num) || num === 0) return null;
+        return num > 0 ? 'up' : 'down';
+      }
+
+      function setPortfolioKpi(id, text, tone) {
+        const node = el(id);
+        if (!node) return;
+        node.textContent = text;
+        node.classList.remove('solar', 'up', 'down');
+        if (tone) node.classList.add(tone);
+      }
+
+      function renderPortfolioUnavailable() {
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.equity, '-', null);
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.dayChange, '-', null);
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.dayChangePct, '-', null);
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.portfolioValue, '-', 'solar');
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.buyingPower, '-', 'solar');
+        setPortfolioKpi(PORTFOLIO_KPI_IDS.openPositions, '-', 'solar');
+      }
+
+      async function loadPortfolio() {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), PORTFOLIO_TIMEOUT_MS);
+        try {
+          const resp = await fetch(PORTFOLIO_URL, { cache: 'no-store', signal: controller.signal });
+          const data = await resp.json();
+          if (!resp.ok || !data || data.success !== true) throw new Error('portfolio unavailable');
+
+          const account = data.account || {};
+          const metrics = data.metrics || {};
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.equity, fmtMoney(account.equity), null);
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.dayChange,
+            fmtSigned(metrics.day_equity_change, fmtMoney), pnlTone(metrics.day_equity_change));
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.dayChangePct,
+            fmtSigned(metrics.day_equity_change_pct, fmtPct), pnlTone(metrics.day_equity_change_pct));
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.portfolioValue, fmtMoney(account.portfolio_value), 'solar');
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.buyingPower, fmtMoney(account.buying_power), 'solar');
+          setPortfolioKpi(PORTFOLIO_KPI_IDS.openPositions, String(metrics.open_positions ?? 0), 'solar');
+        } catch (err) {
+          renderPortfolioUnavailable();
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      // health_check_crontab.log lives in reports/.cron_state; its markdown
+      // [label](href) entries resolve against that directory (like run logs)
+      // exactly like the server-side reports viewer does.
+      const LOG_DIR = '.cron_state';
+      const MARKDOWN_LINK_RE = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+
+      function normalizeReportsPath(href) {
+        const clean = String(href || '').trim();
+        if (!clean || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(clean)) return null;
+        const base = LOG_DIR.split('/').filter(Boolean);
+        const parts = [];
+        String(clean).split('/').forEach((seg) => {
+          if (!seg || seg === '.') return;
+          if (seg === '..') {
+            if (parts.length > 0) { parts.pop(); return; }
+            if (base.length > 0) { base.pop(); return; }
+            return;
+          }
+          parts.push(seg);
+        });
+        const rel = base.concat(parts).join('/');
+        if (!rel || rel === '.' || rel.startsWith('..') || rel.startsWith('/')) return null;
+        return rel;
+      }
+
+      function reportsHref(href) {
+        const rel = normalizeReportsPath(href);
+        if (!rel) return null;
+        const isLog = rel.toLowerCase().endsWith('.log');
+        const query = isLog ? '?tail=1&latest=200&refresh=5' : '';
+        const encoded = rel.split('/').map(encodeURIComponent).join('/');
+        return '/reports/view/' + encoded + query;
+      }
+
+      // Render health_check_crontab.log as text but upgrade its markdown
+      // [label](href) LOG entries into anchors that open in REPORTS
+      // (UI reports navigator) like the run-log links do.
+      function renderTerminal(text) {
+        termEl.replaceChildren();
+        const source = text || 'Waiting for the first cycle from scripts/health_check_crontab.sh ...';
+        source.split('\n').forEach((line, idx, arr) => {
+          let cursor = 0;
+          MARKDOWN_LINK_RE.lastIndex = 0;
+          let match = MARKDOWN_LINK_RE.exec(line);
+          if (!match) {
+            termEl.appendChild(document.createTextNode(line));
+          } else {
+            while (match) {
+              if (match.index > cursor) {
+                termEl.appendChild(document.createTextNode(line.slice(cursor, match.index)));
+              }
+              const url = reportsHref(match[2]);
+              if (url) {
+                const anchor = document.createElement('a');
+                anchor.className = 'log-link';
+                anchor.href = url;
+                anchor.title = 'Open in REPORTS (UI reports navigator)';
+                anchor.textContent = match[1];
+                termEl.appendChild(anchor);
+              } else {
+                termEl.appendChild(document.createTextNode(match[0]));
+              }
+              cursor = match.index + match[0].length;
+              match = MARKDOWN_LINK_RE.exec(line);
+            }
+            if (cursor < line.length) {
+              termEl.appendChild(document.createTextNode(line.slice(cursor)));
+            }
+          }
+          if (idx < arr.length - 1) {
+            termEl.appendChild(document.createTextNode('\n'));
+          }
+        });
+      }
+
       async function loadTerminal() {
         try {
           const resp = await fetch(LOG_URL, { cache: 'no-store' });
           if (!resp.ok) throw new Error('HTTP ' + resp.status);
           const text = await resp.text();
           const stick = termEl.scrollTop + termEl.clientHeight >= termEl.scrollHeight - 24;
-          termEl.textContent = text || 'Waiting for the first cycle from scripts/health_check_crontab.sh ...';
+          renderTerminal(text);
 
           const summary = parseSummary(text);
           el('kpi-hermes').textContent = summary.HERMES_BG_COUNT ?? '-';
@@ -591,7 +829,8 @@
             hostPill.textContent = 'workspace: ' + summary.WORKSPACE_DIR.split('/').filter(Boolean).pop();
           }
           if (summary.GENERATED_AT) {
-            termUpdated.textContent = 'cycle: ' + summary.GENERATED_AT;
+            // Show the publisher's timestamp verbatim; only the age is derived.
+            renderCycleAge(summary.GENERATED_AT, Date.parse(summary.GENERATED_AT));
           }
           if (stick) termEl.scrollTop = termEl.scrollHeight;
         } catch (err) {
@@ -612,7 +851,7 @@
       async function refreshAll() {
         if (inFlight) return;
         inFlight = true;
-        await Promise.all([loadKpi(), loadTerminal(), loadDocker()]);
+        await Promise.all([loadKpi(), loadTerminal(), loadDocker(), loadPortfolio()]);
         countdown = REFRESH_MS / 1000;
         inFlight = false;
       }
@@ -624,6 +863,13 @@
           refreshAll();
         }
         if (countdownPill) countdownPill.textContent = 'next in ' + Math.max(0, countdown) + 's';
+        // Keep the cycle age honest between fetches, so a publisher that dies
+        // mid-window is flagged without waiting for the next refresh. Reuse the
+        // stored label: re-deriving it from the timestamp would re-introduce a
+        // UTC conversion and desync the label from the log body.
+        if (lastCycleAt != null && lastCycleLabel != null && termUpdated) {
+          renderCycleAge(lastCycleLabel, lastCycleAt);
+        }
       }
 
       const refreshBtn = el('refresh-now');

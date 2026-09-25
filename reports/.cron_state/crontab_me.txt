@@ -1,3 +1,7 @@
+# crontab snapshot
+# user: me
+# captured_at: 2026-09-25T22:10:03+02:00
+
 SHELL=/bin/bash
 CRON_TZ=Europe/Warsaw
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -15,3 +19,4 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Ten launcher wywoływany jest co godzine od 16.00-22.00
 0 16-22 * * 1-5 cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/hourly_watchlist_runtime_report.sh --run-now >> /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_hourly_watchlist_runtime.log 2>&1 # Hourly Watchlist Runtime Report
 
+* * * * * flock -n /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/health_check_crontab.lock -c QUIET=1\ /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/health_check_crontab.sh\ --run-now >>/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_health_check_crontab.log 2>&1 # HB_SYSTEM_STATUS_PUBLISHER

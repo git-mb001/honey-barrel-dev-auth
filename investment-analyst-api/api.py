@@ -102,6 +102,11 @@ _DOCKER_JOB_LOCK = threading.Lock()
 _DOCKER_JOBS: dict[str, dict[str, Any]] = {}
 _DOCKER_JOBS_STATE_FILE = (_WORKSPACE_ROOT / "reports" / ".docker_jobs_state.json").resolve()
 _DOCKER_HELPER_IMAGE = os.getenv("DOCKER_HELPER_IMAGE", "docker:cli")
+# A restart/rebuild can legitimately take a few minutes (a no-cache rebuild pulls
+# layers). Anything still queued/running well past that is a leftover, not real
+# work: the worker thread died with the previous API process, but the job record
+# was restored from disk and kept blocking the per-container action lock.
+_DOCKER_JOB_MAX_AGE_SECONDS = int(os.getenv("DOCKER_JOB_MAX_AGE_SECONDS", "900"))
 _NASDAQ_UNIVERSE_FILES: dict[str, Path] = {
     "all": _NASDAQ_SYMBOLS_FILE,
     "midcap": _NASDAQ_MIDCAP_FILE,
@@ -239,6 +244,37 @@ def _load_docker_jobs_state() -> None:
                         _DOCKER_JOBS[key] = item
     except Exception:
         return
+
+    # Worker threads are in-process, so a job restored from disk can never make
+    # progress again. Mark any still-open job as interrupted, otherwise it keeps
+    # reporting "running 1% / queued" forever and permanently locks the
+    # Re-start button for that container.
+    #
+    # Exception: a self-restart of investment-analyst-api is delegated to a
+    # helper container that deliberately outlives this process, so such a job is
+    # still genuinely in flight and gets re-attached by
+    # _docker_reconcile_helper_job(). Never reap those here.
+    now = int(time.time())
+    reaped = False
+    with _DOCKER_JOB_LOCK:
+        for job_id, job in list(_DOCKER_JOBS.items()):
+            if not isinstance(job, dict) or job.get("status") not in ("queued", "running"):
+                continue
+            if (
+                str(job.get("container") or "") == "investment-analyst-api"
+                and str(job.get("helper_container") or "").strip()
+            ):
+                continue
+            _DOCKER_JOBS[job_id] = {
+                **job,
+                "status": "failed",
+                "current_step": "interrupted",
+                "finished_at": now,
+                "error": "Interrupted by API restart (no worker survived the process recycle).",
+            }
+            reaped = True
+    if reaped:
+        _save_docker_jobs_state()
 
 
 def _save_docker_jobs_state() -> None:
@@ -3692,7 +3728,46 @@ def _docker_reconcile_helper_job(job: dict[str, Any]) -> dict[str, Any]:
     return job
 
 
+def _docker_expire_stale_jobs() -> bool:
+    """Fail any open job older than the max age.
+
+    Covers a wedged/hung worker thread that never reaches its own error path,
+    so a single stuck job cannot lock a container's Re-start button forever.
+    """
+    now = int(time.time())
+    changed = False
+    with _DOCKER_JOB_LOCK:
+        for job_id, job in list(_DOCKER_JOBS.items()):
+            if not isinstance(job, dict) or job.get("status") not in ("queued", "running"):
+                continue
+            started = int(job.get("started_at") or job.get("created_at") or 0)
+            if not started or (now - started) <= _DOCKER_JOB_MAX_AGE_SECONDS:
+                continue
+            # Same exception as on load: a helper-delegated self-restart is
+            # tracked by its helper container, not by this process.
+            if (
+                str(job.get("container") or "") == "investment-analyst-api"
+                and str(job.get("helper_container") or "").strip()
+            ):
+                continue
+            _DOCKER_JOBS[job_id] = {
+                **job,
+                "status": "failed",
+                "current_step": "timed out",
+                "finished_at": now,
+                "error": (
+                    f"Job exceeded {_DOCKER_JOB_MAX_AGE_SECONDS}s without completing; "
+                    "marked failed to unblock the container."
+                ),
+            }
+            changed = True
+    return changed
+
+
 def _docker_active_jobs_by_container() -> dict[str, dict[str, Any]]:
+    if _docker_expire_stale_jobs():
+        _save_docker_jobs_state()
+
     with _DOCKER_JOB_LOCK:
         snapshots = [dict(item) for item in _DOCKER_JOBS.values() if isinstance(item, dict)]
 

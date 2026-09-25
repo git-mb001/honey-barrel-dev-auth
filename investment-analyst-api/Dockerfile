@@ -2,8 +2,12 @@ FROM docker:27-cli AS docker-cli
 
 FROM python:3.11-slim
 
-# Copy Docker CLI only (no full docker daemon needed — we talk to host socket)
+# Copy Docker CLI plus the compose plugin. The CRONTABS/DOCKER STATUS pages run
+# real `docker compose ...` commands through the mounted host socket, so the
+# plugin must be present in the image -- copying only /usr/local/bin/docker
+# leaves `docker compose` unavailable and every Re-start/Re-build fails.
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
 WORKDIR /app
 

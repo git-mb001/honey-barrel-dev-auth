@@ -319,10 +319,20 @@
         let progressHtml = '<span class="meta">idle</span>';
         if (job) {
           const pct = Math.max(0, Math.min(100, Number(job.progress || 0)));
-          const fillClass = job.status === 'success' ? 'progress-fill ok' : (job.status === 'failed' ? 'progress-fill err' : 'progress-fill');
-          const label = job.status === 'failed'
-            ? `failed ${pct}%${job.error ? ` - ${String(job.error)}` : ''}`
-            : `${job.action || 'job'} ${job.status} ${pct}%`;
+          const isSuccess = job.status === 'success';
+          const isFailed = job.status === 'failed';
+          const fillClass = isSuccess ? 'progress-fill ok' : (isFailed ? 'progress-fill err' : 'progress-fill');
+          const step = String(job.current_step || '').trim();
+          let label;
+          if (isSuccess) {
+            label = `restart completed${step ? ' - ' + step : ''}`;
+          } else if (isFailed) {
+            // Report the step that actually failed rather than a frozen
+            // percentage, which is meaningless once the job is no longer live.
+            label = `failed${step ? ' at ' + step : ''}${job.error ? ` - ${String(job.error)}` : ''}`;
+          } else {
+            label = `${job.action || 'job'} ${job.status} ${pct}%`;
+          }
           progressHtml = `
             <div class="progress-wrap">
               <div class="progress-label" title="${esc(label)}">${esc(label)}</div>
