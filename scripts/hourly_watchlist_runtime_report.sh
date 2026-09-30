@@ -135,7 +135,11 @@ generate_report() {
   local file base run_id status
   for file in "${run_files[@]}"; do
     base="$(basename "$file")"
+    # Run logs are named run_<cycle>_<SYMBOL>_<pid>.log. Only the numeric
+    # <cycle> part identifies a run and is used to derive artifact names
+    # (failed_watchlist_report_cycle_<cycle>.json), so strip the suffix.
     run_id="${base#run_}"
+    run_id="${run_id%%_*}"
     run_id="${run_id%.log}"
     status="$(derive_run_status "$file")"
     run_log_rel="../.cron_state/$base"

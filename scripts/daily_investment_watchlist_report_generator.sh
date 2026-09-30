@@ -538,7 +538,16 @@ load_state() {
 }
 
 persist_state() {
-  cat > "$STATE_FILE" <<EOF
+  # Serialize the read-modify-write of the shared state file.
+  #
+  # With MAX_PARAREL_CRONTASKS_RUN > 1, several generators run at the same
+  # time and each one persists state. Writing in place let a concurrent
+  # persist_state() (or load_state()) observe a half-written file, and let two
+  # runs overwrite each other's status. The lock plus atomic rename makes
+  # the file always readable and never interleaved.
+  local tmp="${STATE_FILE}.tmp.$$"
+
+  cat > "$tmp" <<EOF
 cycle_count=${cycle_count}
 last_status=${last_status@Q}
 last_run_at=${last_run_at@Q}
@@ -546,6 +555,27 @@ last_exit_code=${last_exit_code@Q}
 last_json_report=${last_json_report@Q}
 last_md_report=${last_md_report@Q}
 EOF
+
+  mv -f "$tmp" "$STATE_FILE" || {
+    rm -f "$tmp"
+    return 1
+  }
+  return 0
+}
+
+# Serialise persist_state() across concurrent runs. The critical section is a
+# single tiny file write, so a short blocking wait is enough.
+persist_state_locked() {
+  local rc=0
+  exec 8>>"$STATE_FILE.lock"
+  if ! flock -w "${STATE_PERSIST_LOCK_WAIT_SECONDS:-10}" 8; then
+    rc=1
+  else
+    persist_state || rc=$?
+    flock -u 8
+  fi
+  exec 8>&-
+  return $rc
 }
 
 print_status() {
@@ -2051,15 +2081,63 @@ else
   acquire_single_run_lock
 fi
 
-load_state
-cycle_count=$((cycle_count + 1))
+reserve_next_cycle_count() {
+  # Atomically reserve the next cycle number.
+  #
+  # `load_state; cycle_count=$((cycle_count+1))` is a read-modify-write on a
+  # shared file. With several generators starting at once they all read the same
+  # value and all pick the SAME cycle number, which then collides in derived
+  # artifact names (failed_watchlist_report_cycle_<n>.json). Holding the state
+  # lock across load+increment makes the reservation unique.
+  local rc=0
+  exec 8>>"$STATE_FILE.lock"
+  if ! flock -w "${STATE_PERSIST_LOCK_WAIT_SECONDS:-10}" 8; then
+    exec 8>&-
+    return 1
+  fi
+
+  load_state
+  cycle_count=$((cycle_count + 1))
+
+  # Persist immediately so the reservation survives even if this run dies, and
+  # so concurrent runs observe the incremented value.
+  persist_state || rc=$?
+
+  flock -u 8
+  exec 8>&-
+  return $rc
+}
+
+if ! reserve_next_cycle_count; then
+  echo "warning: could not reserve a unique cycle number; continuing" >&2
+  load_state
+  cycle_count=$((cycle_count + 1))
+fi
+
 last_run_at="$(date -Iseconds)"
 run_started_epoch="$(date +%s)"
-run_log="$STATE_DIR/run_${cycle_count}.log"
+
+# Per-symbol run log.
+#
+# Previously the name was run_<cycle_count>.log, where cycle_count is a single
+# GLOBAL counter. With MAX_PARAREL_CRONTASKS_RUN > 1 every concurrent run read
+# the same counter, incremented it in isolation and all of them opened the SAME
+# file - each truncating the previous one's output. That is why the health
+# report showed ten symbols all pointing at one run_NNNN.log.
+#
+# The symbol is now part of the filename so each run owns a private log. The
+# cycle number is still kept for traceability and for consumers that derive
+# artifact names from it (hourly_watchlist_runtime_report.sh).
+run_symbol_tag="$(printf '%s' "$WATCHLIST_TICKERS" | tr ',[:space:]' '_' | tr -cd 'A-Za-z0-9._-' | cut -c1-40)"
+if [[ -z "$run_symbol_tag" ]]; then
+  run_symbol_tag="NOTICKER"
+fi
+run_log="$STATE_DIR/run_${cycle_count}_${run_symbol_tag}_$$.log"
 touch "$run_log"
 {
   echo "[$(date -Iseconds)] cycle=$cycle_count status=started run_mode=$RUN_MODE"
   echo "watchlist=${WATCHLIST_TICKERS}"
+  echo "run_log=$(basename "$run_log")"
 } > "$run_log"
 RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1500}"
 
@@ -2076,7 +2154,7 @@ if [[ ! "$orders_before" =~ ^[0-9]+$ ]]; then
   last_exit_code="orders-before-check-failed"
   append_alpaca_orders_diagnostics "orders-before"
   detect_latest_report_artifacts
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code duration_seconds=$(cycle_duration_seconds)"
@@ -2127,7 +2205,7 @@ while true; do
     last_exit_code="hermes-mcp-unready"
     detect_latest_report_artifacts
     capture_invalid_report_artifacts
-    persist_state
+    persist_state_locked
     write_failure_report
     {
       echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code attempt=$attempt_index/$max_order_attempts timeout_attempt=$timeout_attempt_index/$max_timeout_attempts mcp_unready_attempt=$mcp_unready_attempt_index/$max_mcp_unready_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2228,7 +2306,7 @@ $strategy_content"
         continue
       fi
 
-      persist_state
+      persist_state_locked
       write_failure_report
       {
         echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code attempt=$attempt_index/$max_order_attempts timeout_attempt=$timeout_attempt_index/$max_timeout_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2242,7 +2320,7 @@ $strategy_content"
     last_status="failed"
     last_exit_code="empty-run-log"
     detect_latest_report_artifacts
-    persist_state
+    persist_state_locked
     write_failure_report
     {
       echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2255,7 +2333,7 @@ $strategy_content"
     last_exit_code="no-final-response"
     detect_latest_report_artifacts
     capture_invalid_report_artifacts
-    persist_state
+    persist_state_locked
     write_failure_report
     {
       echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2272,7 +2350,7 @@ $strategy_content"
       last_exit_code="invalid-execution-path"
       detect_latest_report_artifacts
       capture_invalid_report_artifacts
-      persist_state
+      persist_state_locked
       write_failure_report
       {
         echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2291,7 +2369,7 @@ $strategy_content"
       last_json_report=""
       last_md_report=""
       capture_invalid_report_artifacts
-      persist_state
+      persist_state_locked
       write_failure_report
       {
         echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2314,7 +2392,7 @@ $strategy_content"
     last_json_report=""
     last_md_report=""
     capture_invalid_report_artifacts
-    persist_state
+    persist_state_locked
     write_failure_report
     {
       echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2331,7 +2409,7 @@ $strategy_content"
     last_md_report=""
     append_alpaca_orders_diagnostics "orders-after"
     capture_invalid_report_artifacts
-    persist_state
+    persist_state_locked
     write_failure_report
     {
       echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2368,7 +2446,7 @@ $strategy_content"
   last_json_report=""
   last_md_report=""
   capture_invalid_report_artifacts
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before orders_after=$orders_after attempt=$attempt_index/$max_order_attempts duration_seconds=$(cycle_duration_seconds)"
@@ -2384,7 +2462,7 @@ if [[ "$order_delta_verified" != "true" ]]; then
   last_json_report=""
   last_md_report=""
   capture_invalid_report_artifacts
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before orders_after=$orders_after duration_seconds=$(cycle_duration_seconds)"
@@ -2410,7 +2488,7 @@ if [[ "$DIRECT_FALLBACK_WRITE_EVIDENCE_REQUIRED" == "true" ]] && [[ -z "${latest
   last_json_report=""
   last_md_report=""
   capture_invalid_report_artifacts
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code orders_before=$orders_before orders_after=$orders_after duration_seconds=$(cycle_duration_seconds)"
@@ -2425,7 +2503,7 @@ if [[ "$DIRECT_FALLBACK_WRITE_EVIDENCE_REQUIRED" == "true" ]] && [[ ! "$latest_o
   last_json_report=""
   last_md_report=""
   capture_invalid_report_artifacts
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code order_id=$latest_order_id order_status=$latest_order_status duration_seconds=$(cycle_duration_seconds)"
@@ -2442,7 +2520,7 @@ if [[ "$DIRECT_FALLBACK_WRITE_EVIDENCE_REQUIRED" == "true" ]]; then
       last_json_report=""
       last_md_report=""
       capture_invalid_report_artifacts
-      persist_state
+      persist_state_locked
       write_failure_report
       {
         echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code order_id=$latest_order_id order_status=$latest_order_status duration_seconds=$(cycle_duration_seconds)"
@@ -2465,7 +2543,7 @@ if [[ -z "$latest_json" || -z "$latest_md" ]]; then
   last_exit_code="missing-report"
   last_json_report="$latest_json"
   last_md_report="$latest_md"
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code duration_seconds=$(cycle_duration_seconds)"
@@ -2487,7 +2565,7 @@ if (( json_mtime < run_started_epoch || md_mtime < run_started_epoch )); then
   last_exit_code="stale-report"
   last_json_report="$host_json"
   last_md_report="$host_md"
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code json_mtime=$json_mtime md_mtime=$md_mtime run_started_epoch=$run_started_epoch duration_seconds=$(cycle_duration_seconds)"
@@ -2514,7 +2592,7 @@ if ! validate_report_sizing_metadata "$host_json"; then
   last_exit_code="report-sizing-validation-failed:${report_validation_reason:-unknown}"
   last_json_report="$host_json"
   last_md_report="$host_md"
-  persist_state
+  persist_state_locked
   write_failure_report
   {
     echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code order_id=$latest_order_id order_status=$latest_order_status order_side=${latest_order_side:-} order_symbol=$latest_order_symbol duration_seconds=$(cycle_duration_seconds)"
@@ -2527,7 +2605,7 @@ last_status="success"
 last_exit_code="0"
 last_json_report="$host_json"
 last_md_report="$host_md"
-persist_state
+persist_state_locked
 
 {
   echo "[$last_run_at] cycle=$cycle_count status=$last_status exit_code=$last_exit_code json=$host_json md=$host_md alias=$host_alias order_id=$latest_order_id order_status=$latest_order_status order_side=${latest_order_side:-} order_symbol=$latest_order_symbol order_submitted_at=$latest_order_submitted confidence=${report_validation_confidence:-} target_notional=${report_validation_target_notional:-} final_qty=${report_validation_final_qty:-} sizing_rationale=${report_validation_sizing_rationale:-} orders_before=$orders_before orders_after=$orders_after duration_seconds=$(cycle_duration_seconds)"

@@ -1,6 +1,6 @@
-cycle_count=3457
-last_status='success'
-last_run_at='2026-09-25T21:40:19+02:00'
-last_exit_code='0'
-last_json_report='/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/investment_analysis_cycle_20260925_220414.json'
-last_md_report='/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/investment_analysis_cycle_20260925_220414.md'
+cycle_count=3463
+last_status='failed'
+last_run_at='2026-09-30T21:33:36+02:00'
+last_exit_code='missing-report'
+last_json_report=''
+last_md_report=''

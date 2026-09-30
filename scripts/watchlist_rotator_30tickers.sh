@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # =============================================================================
-# WATCHLIST ROTATOR v2.1.1
+# WATCHLIST ROTATOR v2.2.0
 # =============================================================================
 # (c) 2026 Honey Barrel Labs
 #
@@ -44,9 +44,11 @@
 #    Retries are appended to the tail and DO NOT consume a new rotation slot.
 #
 # 6. HARD PARALLELISM LIMIT.
-#    This rotator starts at most MAX_PARAREL_CRONTASKS_RUN=5 jobs at once.
-#    The generator is also configured with the same limit as an additional
-#    defensive layer.
+#    This rotator starts at most MAX_PARAREL_CRONTASKS_RUN jobs at once
+#    (default 10, matching the Ollama server's OLLAMA_NUM_PARALLEL).
+#    The generator receives the same limit as an additional defensive layer.
+#    Both the rotator gate and the generator env are derived from ONE variable,
+#    so the two layers can never drift apart.
 #
 # 7. RETRIES DO NOT CHANGE ROTATION.
 #    A failed report may be retried up to MAX_RETRIES times, but the retry is
@@ -62,7 +64,27 @@
 #    Queue, rotation index, transaction marker and job state live on disk and
 #    survive normal script restarts and Ubuntu reboots.
 #
-# 10. ROTATION ORDER IS EXACTLY:
+# 10. STALE RUNNING STATE IS RECLAIMABLE (v2.2.0).
+#    A crash between `mkdir` of the RUNNING dir and the `pid` file used to leak
+#    a worker slot permanently, because the queue record was then deleted as a
+#    "duplicate" while the orphaned dir kept occupying capacity. Reap now
+#    reclaims RUNNING dirs that have no meta/pid file, and RUNNING dirs whose
+#    tracked PID is gone, after a grace period. A leaked slot is always
+#    returned to the pool.
+#
+# 11. STALE JOBS ARE REAPED (v2.2.0).
+#    After a reboot PIDs are recycled, so a `kill -0` liveness probe alone can
+#    match an unrelated live process and pin a job in RUNNING forever. Every
+#    RUNNING job is therefore also bounded by a wall-clock deadline derived
+#    from STARTED_EPOCH. A job past its deadline is failed, not resurrected.
+#
+# 12. BOUNDED BACKLOG (v2.2.0).
+#    The queue is capped at MAX_QUEUE_BACKLOG. When the backlog is full the
+#    rotator refuses to enqueue further rotation slots instead of growing
+#    without limit; the ticker is NOT consumed and the rotation pointer is
+#    left untouched, so nothing is silently skipped.
+#
+# 13. ROTATION ORDER IS EXACTLY:
 #       NVDA TSLA AAPL META AMD PLTR INTC MSFT GOOGL GOOG
 #       SMCI MU NFLX AMZN MRVL TTD CSCO CRWD PYPL SOFI
 #       OPEN PATH NOK NU AAL ZBAO ZCMD CHAI AEHL FFAI
@@ -70,10 +92,33 @@
 #
 # 30 TICKERS x 3 MINUTES
 # ----------------------
-# 30 tickers * 3 minutes = 90 minutes for one complete scheduling cycle.
+# 30 tickers * 3 minutes = 90 minutes for one complete scheduling cadence.
 # This is a HARD scheduling cadence, not a guarantee that all 30 reports will
-# finish within 90 minutes. Report execution time, retries and the 5-job limit
-# can extend the time until all reports are completed.
+# finish within 90 minutes. Report execution time, retries and the parallel
+# job limit can extend the time until all reports are completed.
+#
+# PARALLELISM (v2.2.0) - WHY 10
+# -----------------------------
+# The local Ollama server runs the gemma4-hermes model with
+# OLLAMA_NUM_PARALLEL=10, i.e. it can serve 10 concurrent requests. Ollama
+# queues anything beyond that, so launching more than 10 report generators
+# only adds queueing latency and makes jobs hit RUN_TIMEOUT_SECONDS while
+# doing no useful work. MAX_PARAREL_CRONTASKS_RUN therefore defaults to 10.
+#
+# IMPORTANT: raising this limit assumes the generator can actually keep 10
+# Hermes analyses isolated from each other. See KNOWN RISKS below before
+# increasing it further.
+#
+# KNOWN RISKS AT HIGH PARALLELISM (in the GENERATOR, not this rotator)
+# --------------------------------------------------------------------
+# The generator names report artifacts with SECOND resolution:
+#     investment_analysis_cycle_$(date +%Y%m%d_%H%M%S).json
+# Two workers started in the same second therefore target the same path, and
+# the generator's detect_latest_report_artifacts() picks the newest report by
+# mtime across ALL runs. With concurrent jobs a run can adopt another
+# ticker's report as its own. This rotator staggers launches by
+# LAUNCH_STAGGER_SECONDS to shrink the collision window, but the underlying
+# filename needs a PID/unique suffix in the generator to be truly safe.
 #
 # TRADING WINDOW
 # --------------
@@ -135,15 +180,62 @@ RUNNING_DIR="$STATE_DIR/running"
 DONE_DIR="$STATE_DIR/done"
 FAILED_DIR="$STATE_DIR/failed"
 
-LOCK_WAIT_SECONDS=5
-MAX_PARAREL_CRONTASKS_RUN=5
-RUN_TIMEOUT_SECONDS=1800
-MAX_RETRIES=3
+# NOTE ON THE "PARAREL" SPELLING
+# ------------------------------
+# MAX_PARAREL_CRONTASKS_RUN is misspelled, but it is the generator's documented
+# public environment contract (see daily_investment_watchlist_report_generator.sh
+# line 100). The typo MUST be preserved so the generator recognises it. Do not
+# "fix" the spelling here.
+#
+# The value below is the SINGLE SOURCE OF TRUTH: the rotator's own admission
+# gate and the MAX_PARAREL_CRONTASKS_RUN entry handed to the generator are both
+# derived from it, so the two layers cannot drift apart.
+MAX_PARAREL_CRONTASKS_RUN="${MAX_PARAREL_CRONTASKS_RUN:-10}"
 
-START_HOUR=15
-START_MINUTE=30
-END_HOUR=21
-END_MINUTE=45
+ROTATOR_LOCK_WAIT_SECONDS="${ROTATOR_LOCK_WAIT_SECONDS:-5}"
+RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1800}"
+MAX_RETRIES="${MAX_RETRIES:-3}"
+
+# v2.2.0 additions.
+# Grace period before a RUNNING dir with no usable meta/pid is reclaimed. It
+# must exceed the time start_job needs to mkdir + write meta + write pid, but
+# stay small so a genuine crash does not cost a slot for long.
+RUNNING_ORPHAN_GRACE_SECONDS="${RUNNING_ORPHAN_GRACE_SECONDS:-120}"
+
+# Extra slack on top of RUN_TIMEOUT_SECONDS before a job is force-failed by
+# the wall-clock deadline. Guards against recycled PIDs after a reboot.
+STALE_JOB_GRACE_SECONDS="${STALE_JOB_GRACE_SECONDS:-120}"
+
+# Hard cap on the pending queue. Bounds memory/disk growth and prevents very
+# stale tickers from being analysed long after their rotation slot.
+MAX_QUEUE_BACKLOG="${MAX_QUEUE_BACKLOG:-60}"
+
+# Seconds to wait between consecutive worker launches. The generator names
+# report files with second resolution, so launching every worker in the same
+# second risks two jobs writing the same artifact. 1s is enough to separate
+# them while adding at most ~9s to fill 10 slots.
+LAUNCH_STAGGER_SECONDS="${LAUNCH_STAGGER_SECONDS:-1}"
+
+# Advisory check: compare this rotator's limit against the Ollama server's
+# advertised parallel capacity.
+#
+# IMPORTANT (VirtualBox / WSL / Docker Desktop): Ollama frequently runs on the
+# WINDOWS HOST, not inside this Linux VM. 127.0.0.1 then points at the VM's
+# own loopback and the probe always fails, producing a misleading WARN on every
+# cron run. Set OLLAMA_HOST to the address that actually serves Ollama - for
+# VirtualBox NAT that is the host gateway (10.0.2.2), for bridged networking it
+# is the host's LAN IP (e.g. 192.168.1.x), reachable on port 11434.
+#
+# The probe is advisory only and NEVER blocks scheduling. If the endpoint is
+# unreachable or does not advertise the setting, the check stays silent rather
+# than guessing, so a wrong OLLAMA_HOST cannot spam the log or stall rotation.
+VERIFY_OLLAMA_PARALLEL="${VERIFY_OLLAMA_PARALLEL:-false}"
+OLLAMA_HOST="${OLLAMA_HOST:-}"
+
+START_HOUR="${START_HOUR:-15}"
+START_MINUTE="${START_MINUTE:-30}"
+END_HOUR="${END_HOUR:-21}"
+END_MINUTE="${END_MINUTE:-45}"
 
 TICKERS=(
     NVDA TSLA AAPL META AMD PLTR INTC MSFT GOOGL GOOG
@@ -152,16 +244,143 @@ TICKERS=(
 )
 
 GENERATOR_ENV=(
-    "LOCK_WAIT_SECONDS=5"
-    "MAX_PARAREL_CRONTASKS_RUN=5"
+    "LOCK_WAIT_SECONDS=0"
+    # Derived from the rotator's own limit, not hardcoded, so the generator's
+    # defensive slot lock can never be stricter than the rotator's gate.
+    "MAX_PARAREL_CRONTASKS_RUN=$MAX_PARAREL_CRONTASKS_RUN"
     "HERMES_MCP_BOOTSTRAP_STRICT=false"
     "DISABLE_TERMINAL_MCP_FOR_RUN=false"
     "HERMES_PERSISTENT_READY_WARMUP=false"
     "TIMEOUT_RETEST_ATTEMPTS=0"
-    "RUN_TIMEOUT_SECONDS=1800"
+    "RUN_TIMEOUT_SECONDS=$RUN_TIMEOUT_SECONDS"
     "DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true"
     "DIRECT_ALPACA_ONLY_MODE=false"
 )
+
+###############################################################################
+# CONFIG VALIDATION
+#
+# Fail fast and loudly on a bad configuration. A silently clamped or ignored
+# limit is far worse than a refused start, because the operator would believe
+# the configured parallelism is in effect when it is not.
+###############################################################################
+
+validate_config()
+{
+    local name value par
+    local -a numeric_vars=(
+        MAX_PARAREL_CRONTASKS_RUN ROTATOR_LOCK_WAIT_SECONDS RUN_TIMEOUT_SECONDS
+        MAX_RETRIES RUNNING_ORPHAN_GRACE_SECONDS STALE_JOB_GRACE_SECONDS
+        MAX_QUEUE_BACKLOG LAUNCH_STAGGER_SECONDS
+    )
+
+    # Validate every tunable as a non-negative integer BEFORE any arithmetic is
+    # performed on it. Under `set -u` an (( )) on an unset/empty value aborts
+    # the whole script, so nothing may be evaluated until it is known numeric.
+    for name in "${numeric_vars[@]}"; do
+        value="${!name-}"
+        if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+            log "ERROR" "Invalid numeric config: $name='${value}'"
+            return 1
+        fi
+    done
+
+    # Copy into locals and use only those from here on, so the error paths
+    # can never trip over `set -u` on a global.
+    par="$MAX_PARAREL_CRONTASKS_RUN"
+    if (( par < 1 )); then
+        log "ERROR" "MAX_PARAREL_CRONTASKS_RUN must be >= 1 (got $par)"
+        return 1
+    fi
+
+    local timeout_value="$RUN_TIMEOUT_SECONDS"
+    if (( timeout_value < 60 )); then
+        log "ERROR" "RUN_TIMEOUT_SECONDS must be >= 60 (got $timeout_value)"
+        return 1
+    fi
+
+    # A stagger larger than the timeout would make the fill loop spin without
+    # ever making progress, so reject it up front.
+    local stagger_value="$LAUNCH_STAGGER_SECONDS"
+    if (( stagger_value >= timeout_value )); then
+        log "ERROR" "LAUNCH_STAGGER_SECONDS ($stagger_value) must be < RUN_TIMEOUT_SECONDS ($timeout_value)"
+        return 1
+    fi
+
+    for name in START_HOUR START_MINUTE END_HOUR END_MINUTE; do
+        value="${!name-}"
+        if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+            log "ERROR" "Invalid window config: $name='${value}'"
+            return 1
+        fi
+    done
+
+    local sh="$START_HOUR" sm="$START_MINUTE" eh="$END_HOUR" em="$END_MINUTE"
+    if (( sh > 23 || eh > 23 || sm > 59 || em > 59 )); then
+        log "ERROR" "Trading window out of range: start=${sh}:${sm} end=${eh}:${em}"
+        return 1
+    fi
+
+    if (( sh * 60 + sm >= eh * 60 + em )); then
+        log "ERROR" "Trading window is empty or inverted: start=${sh}:${sm} end=${eh}:${em}"
+        return 1
+    fi
+
+    return 0
+}
+
+###############################################################################
+# OLLAMA PARALLELISM ADVISORY CHECK
+#
+# This rotator is allowed to launch MAX_PARAREL_CRONTASKS_RUN concurrent
+# generators. If the Ollama server can only serve fewer requests at once, the
+# extra jobs do not run faster - they queue inside Ollama and eventually hit
+# RUN_TIMEOUT_SECONDS while burning a worker slot.
+#
+# This is ADVISORY ONLY: it never blocks scheduling, because an unreachable or
+# misconfigured Ollama endpoint must not stop the rotation.
+###############################################################################
+
+check_ollama_parallel_capacity()
+{
+    # Disabled by default, and requires an explicit OLLAMA_HOST because Ollama
+    # usually runs on the Windows host rather than inside this Linux VM, where
+    # 127.0.0.1 points at the VM's own loopback.
+    [[ "$VERIFY_OLLAMA_PARALLEL" == "true" ]] || return 0
+    [[ -n "$OLLAMA_HOST" ]] || {
+        log "INFO" "VERIFY_OLLAMA_PARALLEL=true but OLLAMA_HOST is unset; skipping parallel capacity check"
+        return 0
+    }
+    command -v curl >/dev/null 2>&1 || return 0
+
+    local response advertised
+    response="$(curl -sS --max-time 5 "http://${OLLAMA_HOST}/api/version" 2>/dev/null || true)"
+
+    if [[ -z "$response" ]]; then
+        log "WARN" "Could not reach Ollama at ${OLLAMA_HOST}; skipping parallel capacity check (advisory only)"
+        return 0
+    fi
+
+    # /api/version does not expose the parallel setting on every build, so this
+    # is best-effort. When the value is unavailable we stay silent rather than
+    # emit a misleading warning.
+    advertised="$(printf '%s' "$response" \
+        | sed -n 's/.*"ollama_num_parallel"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+        | head -n 1)"
+
+    if [[ -z "$advertised" ]]; then
+        log "INFO" "Ollama reachable at ${OLLAMA_HOST} but did not advertise a parallel limit; assuming it is sufficient for ${MAX_PARAREL_CRONTASKS_RUN}"
+        return 0
+    fi
+
+    if (( advertised < MAX_PARAREL_CRONTASKS_RUN )); then
+        log "WARN" "Ollama advertises ${advertised} parallel slots but rotator may launch ${MAX_PARAREL_CRONTASKS_RUN}; extra jobs will queue inside Ollama. Align OLLAMA_NUM_PARALLEL with MAX_PARAREL_CRONTAS_RUN."
+    else
+        log "INFO" "Ollama parallel capacity ${advertised} is sufficient for ${MAX_PARAREL_CRONTASKS_RUN} workers"
+    fi
+
+    return 0
+}
 
 ###############################################################################
 # INITIALIZATION
@@ -388,6 +607,18 @@ enqueue_current_slot()
 
     (( now >= START_TOTAL_MINUTES && now < END_TOTAL_MINUTES )) || return 0
 
+    # v2.2.0: bounded backlog. Refuse to consume a new rotation slot while the
+    # queue is already saturated. Returning 0 (not an error) because this is a
+    # deliberate backpressure decision, not a failure - and critically the
+    # rotation index is NOT advanced, so the ticker is retried next invocation
+    # instead of being silently dropped.
+    local current_backlog
+    current_backlog="$(queue_size)"
+    if (( current_backlog >= MAX_QUEUE_BACKLOG )); then
+        log "WARN" "Backlog saturated: queue=$current_backlog >= MAX_QUEUE_BACKLOG=$MAX_QUEUE_BACKLOG; deferring rotation slot (ticker not consumed)"
+        return 0
+    fi
+
     index="$(read_rotation_index)"
     ticker="${TICKERS[$index]}"
     next_index=$(( (index + 1) % ${#TICKERS[@]} ))
@@ -559,39 +790,152 @@ RESULT
 }
 
 ###############################################################################
-# REAP COMPLETED JOBS
+# REAP COMPLETED / ORPHANED / STALE JOBS
+#
+# v2.2.0 fixes two ways a worker slot could be lost forever:
+#
+#   ORPHANED RUNNING DIR
+#   start_job() creates the RUNNING dir and only afterwards writes meta and
+#   pid. A crash in that window left a dir that reap_jobs skipped (no meta)
+#   and that start_queued_jobs treated as "already running" - so the queue
+#   record was deleted while the orphaned dir kept occupying a slot. Reap now
+#   reclaims such a dir after RUNNING_ORPHAN_GRACE_SECONDS.
+#
+#   STALE JOB (RECYCLED PID)
+#   Liveness was decided purely by `kill -0`. After a reboot PIDs are reused,
+#   so an unrelated live process could keep a dead job pinned in RUNNING
+#   forever. Every job now also has a wall-clock deadline derived from
+#   STARTED_EPOCH + RUN_TIMEOUT_SECONDS + STALE_JOB_GRACE_SECONDS.
 ###############################################################################
+
+# Derive ticker/attempt from a job id when the meta file is unusable.
+# Rotation job ids look like:  20260930_153000_1234_NVDA
+# Retry job ids look like:     20260930_153000_1234_NVDA.retry1
+derive_ticker_from_job_id()
+{
+    local job_id="$1" base
+    base="${job_id%%.retry*}"
+    printf '%s' "${base##*_}"
+}
+
+derive_attempt_from_job_id()
+{
+    local job_id="$1"
+    if [[ "$job_id" == *.retry* ]]; then
+        printf '%s' "${job_id##*.retry}"
+    else
+        printf '0'
+    fi
+}
 
 reap_jobs()
 {
-    local job_dir job_id meta_file status_file rc pid
+    local job_dir job_id meta_file status_file pid_file rc pid now
+    local meta_job_id meta_ticker meta_scheduled_epoch meta_attempt meta_started_epoch
+    local dir_age deadline
+
+    now="$(date +%s)"
 
     for job_dir in "$RUNNING_DIR"/*; do
         [[ -d "$job_dir" ]] || continue
         job_id="$(basename "$job_dir")"
         meta_file="$job_dir/meta"
         status_file="$job_dir/status"
-        [[ -f "$meta_file" ]] || continue
+        pid_file="$job_dir/pid"
+
+        # ------------------------------------------------------------------
+        # Case 1: ORPHANED - no usable meta file.
+        # ------------------------------------------------------------------
+        if [[ ! -f "$meta_file" ]]; then
+            dir_age=$(( now - $(stat -c %Y "$job_dir" 2>/dev/null || printf '%s' "$now") ))
+
+            if (( dir_age < RUNNING_ORPHAN_GRACE_SECONDS )); then
+                # Possibly a job that is mid-launch right now. Leave it alone.
+                continue
+            fi
+
+            meta_ticker="$(derive_ticker_from_job_id "$job_id")"
+            meta_attempt="$(derive_attempt_from_job_id "$job_id")"
+
+            log "WARN" "Reclaiming orphaned RUNNING dir with no meta file: job=$job_id age=${dir_age}s (slot was leaked)"
+
+            # Write a synthetic meta so the normal failure path can record and
+            # retry it consistently. The job is treated as a lost attempt.
+            cat > "$meta_file" <<META
+JOB_ID=$job_id
+TICKER=$meta_ticker
+SCHEDULED_EPOCH=$now
+ATTEMPT=$meta_attempt
+STARTED_EPOCH=$now
+STARTED_AT=$(date '+%Y-%m-%d %H:%M:%S%z')
+META
+
+            retry_failed_job "$job_id" "$meta_ticker" "$now" "$meta_attempt" 125
+            continue
+        fi
 
         # shellcheck disable=SC1090
         source "$meta_file"
 
-        if [[ -s "$status_file" ]]; then
-            rc="$(cat "$status_file")"
-            if [[ "$rc" =~ ^[0-9]+$ ]]; then
-                if (( rc == 0 )); then
-                    finish_success "$JOB_ID" "$TICKER" "$ATTEMPT" "$rc"
-                else
-                    retry_failed_job "$JOB_ID" "$TICKER" "$SCHEDULED_EPOCH" "$ATTEMPT" "$rc"
-                fi
+        # Guard against a truncated/partial meta file: the sourced variables
+        # must all be present before we act on them.
+        if [[ -z "${JOB_ID:-}" || -z "${TICKER:-}" || -z "${ATTEMPT:-}" ]]; then
+            dir_age=$(( now - $(stat -c %Y "$job_dir" 2>/dev/null || printf '%s' "$now") ))
+
+            if (( dir_age >= RUNNING_ORPHAN_GRACE_SECONDS )); then
+                log "WARN" "Reclaiming RUNNING dir with incomplete meta: job=$job_id age=${dir_age}s"
+                meta_ticker="$(derive_ticker_from_job_id "$job_id")"
+                meta_attempt="$(derive_attempt_from_job_id "$job_id")"
+                retry_failed_job "$job_id" "$meta_ticker" "$now" "$meta_attempt" 125
             fi
             continue
         fi
 
-        if [[ -f "$job_dir/pid" ]]; then
-            pid="$(cat "$job_dir/pid")"
+        meta_job_id="$JOB_ID"
+        meta_ticker="$TICKER"
+        meta_scheduled_epoch="${SCHEDULED_EPOCH:-$now}"
+        meta_attempt="$ATTEMPT"
+        meta_started_epoch="${STARTED_EPOCH:-0}"
+
+        # ------------------------------------------------------------------
+        # Case 2: worker finished and recorded an exit code.
+        # ------------------------------------------------------------------
+        if [[ -s "$status_file" ]]; then
+            rc="$(tr -d '[:space:]' < "$status_file")"
+            if [[ "$rc" =~ ^[0-9]+$ ]]; then
+                if (( rc == 0 )); then
+                    finish_success "$meta_job_id" "$meta_ticker" "$meta_attempt" "$rc"
+                else
+                    retry_failed_job "$meta_job_id" "$meta_ticker" "$meta_scheduled_epoch" "$meta_attempt" "$rc"
+                fi
+            else
+                log "WARN" "Unparseable status for job=$meta_job_id value='$rc'; leaving for next reap"
+            fi
+            continue
+        fi
+
+        # ------------------------------------------------------------------
+        # Case 3: wall-clock deadline exceeded (protects against recycled
+        # PIDs keeping a dead job alive forever after a reboot).
+        # ------------------------------------------------------------------
+        if [[ "$meta_started_epoch" =~ ^[0-9]+$ ]] && (( meta_started_epoch > 0 )); then
+            deadline=$(( meta_started_epoch + RUN_TIMEOUT_SECONDS + STALE_JOB_GRACE_SECONDS ))
+
+            if (( now >= deadline )); then
+                log "WARN" "Job exceeded wall-clock deadline: job=$meta_job_id ticker=$meta_ticker started=$meta_started_epoch deadline=$deadline (stale or PID recycled)"
+                printf '124\n' > "$status_file"
+                retry_failed_job "$meta_job_id" "$meta_ticker" "$meta_scheduled_epoch" "$meta_attempt" 124
+                continue
+            fi
+        fi
+
+        # ------------------------------------------------------------------
+        # Case 4: still running, but the tracked PID is gone.
+        # ------------------------------------------------------------------
+        if [[ -f "$pid_file" ]]; then
+            pid="$(tr -d '[:space:]' < "$pid_file")"
             if [[ "$pid" =~ ^[0-9]+$ ]] && ! kill -0 "$pid" 2>/dev/null; then
-                log "WARN" "Tracked process disappeared without status: job=$JOB_ID ticker=$TICKER pid=$pid"
+                log "WARN" "Tracked process disappeared without status: job=$meta_job_id ticker=$meta_ticker pid=$pid"
                 printf '125\n' > "$status_file"
             fi
         fi
@@ -608,6 +952,8 @@ reap_jobs()
 
 start_queued_jobs()
 {
+    local launched=0
+
     while true; do
         local running first_job job_id ticker scheduled_epoch attempt
 
@@ -650,7 +996,21 @@ start_queued_jobs()
             log "ERROR" "Could not remove queue record after starting job=$job_id; RUNNING state retained for recovery"
             return 1
         fi
+
+        launched=$(( launched + 1 ))
+
+        # v2.2.0: stagger consecutive launches. The generator names report
+        # artifacts with second resolution, so launching several workers within
+        # the same second makes them target the same report path. This only
+        # delays the fill loop; it never changes ordering or capacity.
+        if (( LAUNCH_STAGGER_SECONDS > 0 && launched < MAX_PARAREL_CRONTASKS_RUN )); then
+            sleep "$LAUNCH_STAGGER_SECONDS"
+        fi
     done
+
+    (( launched > 0 )) && log "INFO" "Launched $launched job(s) this pass; running=$(running_count)/$MAX_PARAREL_CRONTASKS_RUN"
+
+    return 0
 }
 
 ###############################################################################
@@ -659,20 +1019,26 @@ start_queued_jobs()
 
 write_status_summary()
 {
-    local queue running now window index next_ticker
+    local queue running now window index next_ticker minutes backlog_pct
     queue="$(queue_size)"
     running="$(running_count)"
     now="$(date '+%Y-%m-%d %H:%M:%S%z')"
     index="$(read_rotation_index)"
     next_ticker="${TICKERS[$index]}"
+    minutes="$(current_minutes)"
 
-    if (( $(current_minutes) >= START_TOTAL_MINUTES && $(current_minutes) < END_TOTAL_MINUTES )); then
+    if (( minutes >= START_TOTAL_MINUTES && minutes < END_TOTAL_MINUTES )); then
         window="OPEN"
     else
         window="CLOSED"
     fi
 
-    log "STATUS" "window=$window queue=$queue running=$running/$MAX_PARAREL_CRONTASKS_RUN next_index=$index next_ticker=$next_ticker time=$now"
+    backlog_pct=0
+    if (( MAX_QUEUE_BACKLOG > 0 )); then
+        backlog_pct=$(( queue * 100 / MAX_QUEUE_BACKLOG ))
+    fi
+
+    log "STATUS" "window=$window queue=$queue/${MAX_QUEUE_BACKLOG}(${backlog_pct}%) running=$running/$MAX_PARAREL_CRONTASKS_RUN next_index=$index next_ticker=$next_ticker stagger=${LAUNCH_STAGGER_SECONDS}s timeout=${RUN_TIMEOUT_SECONDS}s time=$now"
 }
 
 ###############################################################################
@@ -687,18 +1053,12 @@ cleanup()
 trap cleanup EXIT
 
 ###############################################################################
-# GLOBAL LOCK
-###############################################################################
-
-exec 9>"$LOCK_FILE"
-
-if ! flock -w "$LOCK_WAIT_SECONDS" 9; then
-    log "LOCK" "Could not acquire rotator lock within ${LOCK_WAIT_SECONDS}s; exiting"
-    exit 75
-fi
-
-###############################################################################
 # VALIDATION
+#
+# Config validation runs BEFORE the global flock is taken, because the flock
+# itself consumes ROTATOR_LOCK_WAIT_SECONDS as its -w timeout. Validating
+# afterwards would mean a malformed value reached flock first and surfaced as
+# a confusing lock-timeout (exit 75) instead of a clear config error.
 ###############################################################################
 
 if (( ${#TICKERS[@]} != 30 )); then
@@ -710,6 +1070,29 @@ if [[ ! -x "$SCRIPT" ]]; then
     log "ERROR" "Generator script missing or not executable: $SCRIPT"
     exit 1
 fi
+
+# v2.2.0: validate the tunables (including the parallelism limit) BEFORE any
+# state mutation, so a bad value can never be silently ignored.
+if ! validate_config; then
+    log "ERROR" "Configuration validation failed; refusing to run"
+    exit 4
+fi
+
+###############################################################################
+# GLOBAL LOCK
+###############################################################################
+
+exec 9>"$LOCK_FILE"
+
+if ! flock -w "$ROTATOR_LOCK_WAIT_SECONDS" 9; then
+    log "LOCK" "Could not acquire rotator lock within ${ROTATOR_LOCK_WAIT_SECONDS}s; exiting"
+    exit 75
+fi
+
+log "CONFIG" "max_parallel=$MAX_PARAREL_CRONTASKS_RUN max_queue_backlog=$MAX_QUEUE_BACKLOG run_timeout=${RUN_TIMEOUT_SECONDS}s max_retries=$MAX_RETRIES stagger=${LAUNCH_STAGGER_SECONDS}s window=${START_HOUR}:${START_MINUTE}-${END_HOUR}:${END_MINUTE}"
+
+# v2.2.0: advisory only. Never blocks scheduling.
+check_ollama_parallel_capacity
 
 if ! recover_rotation_transaction; then
     log "ERROR" "Rotation transaction recovery failed; refusing to consume a new ticker"
