@@ -2124,7 +2124,15 @@ async def api_stack_run_cycles(limit: int = Query(default=8, ge=1, le=50)) -> di
     )[:limit]
 
     rows: list[dict[str, Any]] = []
-    run_name_re = re.compile(r"^run_(\d+)\.log$", re.IGNORECASE)
+    # Run logs may be named either:
+    #   legacy:  run_<cycle>.log
+    #   current: run_<cycle>_<symbol>_<pid>.log
+    # The cycle is always the leading digits. The symbol tag and the trailing
+    # pid are optional, so they are matched but not captured (the tag itself may
+    # contain underscores, e.g. run_3460_AAPL_MSFT_965081.log). The previous
+    # strict pattern (run_(\d+)\.log) never matched the per-symbol shape, which
+    # made the UI header render "0" for every recent run log.
+    run_name_re = re.compile(r"^run_(\d+)(?:_.+_\d+)?\.log$", re.IGNORECASE)
     for run_log in run_logs:
         rel = run_log.relative_to(_REPORTS_DIR).as_posix()
         filename = run_log.name

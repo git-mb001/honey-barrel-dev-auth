@@ -1046,7 +1046,12 @@
 
         j.runs.forEach((run, idx) => {
           const name = (run && run.name) ? String(run.name) : 'run_?.log';
-          const cycle = Number.isFinite(Number(run && run.cycle)) ? String(Number(run.cycle)) : name;
+          // `Number(null) === 0`, so a missing cycle used to render as "0".
+          // Only treat a real, finite numeric cycle as valid; otherwise fall
+          // back to the raw run-log file name.
+          const rawCycle = run && run.cycle;
+          const hasCycle = rawCycle !== null && rawCycle !== undefined && rawCycle !== '' && Number.isFinite(Number(rawCycle));
+          const cycle = hasCycle ? String(Number(rawCycle)) : name;
           const href = (run && run.href) ? String(run.href) : '#';
 
           const a = document.createElement('a');
