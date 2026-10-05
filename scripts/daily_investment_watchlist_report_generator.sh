@@ -434,7 +434,11 @@ check_hermes_mcp_bootstrap() {
 
     echo "hermes mcp bootstrap attempt ${attempt}/${retries} insufficient: observed=${observed_count:-0}, enabled_lines=${enabled_count:-0}, healthy_lines=${healthy_count:-0}, configured=${configured_count:-0}, required=${required_count}" >&2
     if (( attempt < retries )); then
-      if docker restart "$HERMES_CONTAINER" >/dev/null 2>&1; then
+      # Restart hermes between attempts only in strict mode. When
+      # HERMES_MCP_BOOTSTRAP_STRICT=false the callers tolerate a
+      # below-threshold count, so an unconditional restart here made every
+      # concurrent cron cycle bounce hermes (the observed self-restart loop).
+      if [[ "$HERMES_MCP_BOOTSTRAP_STRICT" == "true" ]] && docker restart "$HERMES_CONTAINER" >/dev/null 2>&1; then
         wait_for_hermes_health || true
         timeout "$timeout_seconds" tail -f /dev/null >/dev/null 2>&1 || true
       fi
@@ -452,8 +456,15 @@ ensure_hermes_ready_for_attempt() {
   fi
 
   if ! check_hermes_mcp_bootstrap; then
-    echo "hermes mcp bootstrap is not ready for a oneshot attempt" >&2
-    return 1
+    # Mirror the entry check above: when strict mode is off, a bootstrap
+    # count below threshold must NOT fail the attempt — otherwise every
+    # concurrent instance triggers recover_mcp_stack_after_unready and
+    # the whole stack restarts in a loop (hermes never finishes booting).
+    if [[ "$HERMES_MCP_BOOTSTRAP_STRICT" == "true" ]]; then
+      echo "hermes mcp bootstrap is not ready for a oneshot attempt" >&2
+      return 1
+    fi
+    echo "warning: hermes mcp bootstrap below threshold; continuing because HERMES_MCP_BOOTSTRAP_STRICT=false" >&2
   fi
 
   return 0

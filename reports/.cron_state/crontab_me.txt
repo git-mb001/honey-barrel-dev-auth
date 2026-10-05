@@ -1,22 +1,15 @@
 # crontab snapshot
 # user: me
-# captured_at: 2026-09-25T22:10:03+02:00
+# captured_at: 2026-10-05T19:44:23+02:00
+
+# Honey Barrel watchlist cron schedule for user: me
+# 30 symbols, each on weekdays during 15:30-21:45 (Europe/Warsaw) using Watchlist Rotator script.
+# Launcher sam odrzuci wszystkie wywolania poza 15:30-21:45 (END exclusive -> ostatni tick cron: 21:42).
 
 SHELL=/bin/bash
 CRON_TZ=Europe/Warsaw
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# Honey Barrel watchlist cron schedule for user: me
-# 30 symbols, each on weekdays during 15:30-22:00 using Watchlist Rotator script.
-# NOTE: This is the non-staggered "every-3-minute" version.
-# The staggered-offset version is available as an alternative to spread jobs across the hour and reduce burst overlap.
-
-# Launcher sam odrzuci wszystkie wywołania poza 15:30-21.45
-30-59/3 15 * * 1-5 /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/watchlist_rotator_30tickers.sh
-*/3 16-20 * * 1-5 /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/watchlist_rotator_30tickers.sh
-0-42/3 21 * * 1-5 /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/watchlist_rotator_30tickers.sh
-
-# Ten launcher wywoływany jest co godzine od 16.00-22.00
-0 16-22 * * 1-5 cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/hourly_watchlist_runtime_report.sh --run-now >> /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_hourly_watchlist_runtime.log 2>&1 # Hourly Watchlist Runtime Report
-
-* * * * * flock -n /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/health_check_crontab.lock -c QUIET=1\ /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/health_check_crontab.sh\ --run-now >>/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_health_check_crontab.log 2>&1 # HB_SYSTEM_STATUS_PUBLISHER
+30-59/3 15 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh
+*/3 16-20 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh
+0-42/3 21 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh

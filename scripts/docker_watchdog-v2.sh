@@ -30,7 +30,7 @@
 set -u
 set -o pipefail
 
-WORKSPACE_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
+WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev"
 CHECK_INTERVAL=15
 RESTART_SLEEP=15
 DOCKER_TIMEOUT=120

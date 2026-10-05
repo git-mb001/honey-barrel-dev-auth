@@ -9,7 +9,7 @@ Wants=network-online.target
 Type=simple
 User=me
 Group=me
-WorkingDirectory=/home/me/HoneyBarrel/honey-barrel-dev/workspace
+WorkingDirectory=/home/me/honey-barrel/honey-barrel-dev
 ExecStart=/usr/local/bin/docker_watchdog-v2.sh
 
 Restart=always

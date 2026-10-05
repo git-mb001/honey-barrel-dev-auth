@@ -11,7 +11,7 @@
 ## CAREFUL: Uncomment required sections if you need to remove volumes or orphan containers.
 ##
 
-WORKSPACE_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
+WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev"
 cd "$WORKSPACE_DIR" || { echo "Failed to change directory to $WORKSPACE_DIR"; exit 1; }
 
 MODE="services"

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 cycle=${1}
-LOG_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state"
+LOG_DIR="/home/me/honey-barrel/honey-barrel-dev/reports/.cron_state"
 
 # --- LOGGING START: Początek przetwarzania cyklu ${cycle} --- 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] INFO: Rozpoczęto pełny cykl analizy inwestycyjnej dla ID: ${cycle}" >> $LOG_DIR/run_${cycle}.log

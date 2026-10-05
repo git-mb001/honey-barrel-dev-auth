@@ -2,6 +2,10 @@
 
 ROTATE=60
 
+# Resolve workspace from the script location so it works from cron/any cwd.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE_DIR="${WORKSPACE_DIR:-$(cd "$HERE/.." && pwd)}"
+
 docker_status() { 
     echo "[1/3] Running docker processes"
     docker ps \

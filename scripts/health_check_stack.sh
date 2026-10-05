@@ -6,7 +6,7 @@
 
 set -u
 
-WORKSPACE_DIR="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
+WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev"
 
 cd "${WORKSPACE_DIR}" || {
     echo "Failed to change directory to ${WORKSPACE_DIR}"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-WORKSPACE="/home/me/HoneyBarrel/honey-barrel-dev/workspace"
+WORKSPACE="/home/me/honey-barrel/honey-barrel-dev"
 
 cd ${WORKSPACE}
 

@@ -29,7 +29,6 @@ networks:
 # Volumes
 # -----------------------------------------------------------------------------
 volumes:
-  #ollama_models:
   pg_data:
   hermes_data:
     external: true
@@ -100,49 +99,74 @@ services:
       retries: 3
       start_period: 10s
 
-  # ---------- 2. Ollama (no-GPU) -------------------------------------------------
-  #ollama:
-  #  image: ollama/ollama:latest
-  #  ports:
-  #    - "11434:11434"
-  #  mem_limit: "8g"
-  #  cpus: "4.0"
-  #  restart: unless-stopped
-  #  environment:
-  #    <<: *common-env
-  #    OLLAMA_KEEP_ALIVE: 24h
-  #    OLLAMA_NUM_PARALLEL: 1
-  #    OLLAMA_MAX_QUEUE: 1024
-  #    OLLAMA_BASE_URL: http://ollama:11434
-  #  ulimits:
-  #    memlock:
-  #      soft: -1
-  #      hard: -1
-  #  volumes:
-  #    - ollama_models:/root/.ollama
-  #  networks: [backend-net]
-  #  healthcheck:
-  #    disable: true
-  #    # test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
-  #    # test: ["CMD-SHELL", "wget -qO- http://localhost:11434/api/tags || exit 1"]
-  #    # interval: 10s
-  #    # timeout: 5s
-  #    # retries: 20
-  #    # start_period: 30s
+  # ---------- 2. Ollama (GPU: GeForce GTX 1060 6GB, driver 580.178.04 / CUDA 13.0) -------------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    # 8g was too tight: one hermes request (num_ctx 65536) pushed the container
+    # to ~96-100% of the limit and filled host swap, starving llama-server
+    # (500s / client timeouts that fed the hermes restart-recovery loop).
+    # Host has 30GiB RAM — 12g leaves comfortable KV + page-cache headroom.
+    mem_limit: "12g"
+    cpus: "4.0"
+    container_name: ollama
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      # GTX 1060 6GB: 64K num_ctx is the Hermes Agent hard minimum; 10 parallel
+      # slots made KV/context-checkpoint demand explode past the container RAM
+      # limit (inference crawled to 500s / client timeouts, feeding the hermes
+      # restart-recovery loop). 4 slots + mem_limit 12g keep headroom; extra
+      # cron jobs queue in OLLAMA_MAX_QUEUE.
+      OLLAMA_FLASH_ATTENTION: 1
+      OLLAMA_KEEP_ALIVE: -1
+      OLLAMA_NUM_PARALLEL: 4
+      OLLAMA_MAX_QUEUE: 256
+      OLLAMA_GPU_OVERHEAD: 536870912
+      OLLAMA_MAX_LOADED_MODELS: 1
+      CUDA_VISIBLE_DEVICES: "0"
+      OLLAMA_BASE_URL: http://ollama:11434
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - /home/me/.ollama:/root/.ollama
+    networks: [backend-net]
+    healthcheck:
+      disable: true
+      # test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      # test: ["CMD-SHELL", "wget -qO- http://localhost:11434/api/tags || exit 1"]
+      # interval: 10s
+      # timeout: 5s
+      # retries: 20
+      # start_period: 30s
 
   # ---------- 3. One-shot model puller ---------------------------------------
-  # Runs once, pulls the configured model into the shared ollama volume, then exits.
-  #model-puller:
-  #  image: ollama/ollama:latest
-  #  depends_on:
-  #    ollama:
-  #      condition: service_started
-  #  environment:
-  #    OLLAMA_HOST: http://ollama:11434
-  #  entrypoint: ["/bin/sh", "-c"]
-  #  command: ["ollama pull ${OLLAMA_MODEL:-batiai/gemma4-e4b:q4}"]
-  #  networks: [backend-net]
-  #  restart: "no"
+  # Runs once: pulls the base model and (re)creates gemma4-hermes:latest from
+  # ./hermes/Modelfile (custom sampling params, num_ctx 65536).
+  model-puller:
+    image: ollama/ollama:latest
+    container_name: ollama-model-puller
+    depends_on:
+      ollama:
+        condition: service_started
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["set -e; ollama pull ${OLLAMA_MODEL_BASE:-gemma4:e4b-it-qat}; ollama create ${OLLAMA_MODEL:-gemma4-hermes:latest} -f /Modelfile"]
+    volumes:
+      - ./hermes/Modelfile:/Modelfile:ro
+    networks: [backend-net]
+    restart: "no"
 
   # ---------- 4. Python backend (Trading212 bridge) --------------------------
   #trading-api:
@@ -477,8 +501,12 @@ services:
       HOSTNAME: "hermes-honey-barrel"
       GATEWAY_ALLOW_ALL_USERS: "true"
       TELEGRAM_ALLOWED_USERS: "hermes_mbednarski_bot"
-      OLLAMA_BASE_IP: "${OLLAMA_BASE_IP:-192.168.1.2}"
-      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://192.168.1.2:11434}"
+      # In-stack Ollama service (compose DNS). The .env-driven value is
+      # host-oriented (127.0.0.1 / LAN IP) and resolves to nothing inside
+      # the container, which made every hermes oneshot fail with
+      # "Provider said: Connection error" and fed the restart-recovery loop.
+      OLLAMA_BASE_IP: "ollama"
+      OLLAMA_BASE_URL: "http://ollama:11434"
       # Pin the model Hermes asks Ollama for. `HERMES_INFERENCE_MODEL` is the
       # documented Hermes runtime override; `OLLAMA_MODEL` is kept for any
       # internal helper that reads the bare ollama-style name. Mirrors the
