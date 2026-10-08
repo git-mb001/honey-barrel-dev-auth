@@ -115,7 +115,7 @@ done
 
 ### Bezpieczniejszy wariant (TERM -> KILL)
 ```bash
-pids=$(pgrep -f '/home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/daily_investment_watchlist_report_generator.sh' || true)
+pids=$(pgrep -f '/home/me/honey-barrel/honey-barrel-dev/scripts/daily_investment_watchlist_report_generator.sh' || true)
 if [[ -n "$pids" ]]; then
   kill -TERM $pids
   sleep 1
@@ -151,7 +151,7 @@ crontab -l
 
 3. Wygeneruj nowy snapshot recznie (natychmiast):
 ```bash
-cd /home/me/HoneyBarrel/honey-barrel-dev/workspace
+cd /home/me/honey-barrel/honey-barrel-dev
 ./scripts/export_crontab_snapshots.sh --run-now
 ```
 
@@ -172,7 +172,7 @@ Jezeli chcesz, aby snapshot odswiezal sie sam (domyslnie co 15 minut):
 
 1. Instalacja exportera snapshotow do crontaba usera:
 ```bash
-cd /home/me/HoneyBarrel/honey-barrel-dev/workspace
+cd /home/me/honey-barrel/honey-barrel-dev
 ./scripts/export_crontab_snapshots.sh --install-cron
 ```
 
@@ -244,17 +244,17 @@ Przydatne aliasy do `~/.bash_aliases`:
 
 ### Wpisy aliasow z `~/.bash_aliases`
 ```bash
-alias hb-buy-test='cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";P={\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"account_get\",\"arguments\":{}}};R=json.loads(u.urlopen(u.Request(M,data=json.dumps(P).encode(),headers={\"Content-Type\":\"application/json\"}),timeout=20).read().decode());A=json.loads(R[\"result\"][\"content\"][0][\"text\"]);print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"))" && WATCHLIST_TICKERS=AAPL DIRECT_ALPACA_ONLY_MODE=true DIRECT_FALLBACK_ACTION_OVERRIDE=buy LOCK_WAIT_SECONDS=0 MAX_PARAREL_CRONTASKS_RUN=5 RUN_TIMEOUT_SECONDS=1500 HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true TIMEOUT_RETEST_ATTEMPTS=0 /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now && tail -n 20 /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.log'
+alias hb-buy-test='cd /home/me/honey-barrel/honey-barrel-dev && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";P={\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"account_get\",\"arguments\":{}}};R=json.loads(u.urlopen(u.Request(M,data=json.dumps(P).encode(),headers={\"Content-Type\":\"application/json\"}),timeout=20).read().decode());A=json.loads(R[\"result\"][\"content\"][0][\"text\"]);print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"))" && WATCHLIST_TICKERS=AAPL DIRECT_ALPACA_ONLY_MODE=true DIRECT_FALLBACK_ACTION_OVERRIDE=buy LOCK_WAIT_SECONDS=0 MAX_PARAREL_CRONTASKS_RUN=5 RUN_TIMEOUT_SECONDS=1500 HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true TIMEOUT_RETEST_ATTEMPTS=0 /home/me/honey-barrel/honey-barrel-dev/scripts/daily_investment_watchlist_report_generator.sh --run-now && tail -n 20 /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/daily_investment_watchlist_report_generator.log'
 
-alias hb-buy-test-clean='cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";C=lambda n,a=None,c=False,i=1:json.loads(u.urlopen(u.Request(M,data=json.dumps({\"jsonrpc\":\"2.0\",\"id\":i,\"method\":\"tools/call\",\"params\":{\"name\":n,\"arguments\":a or {}}}).encode(),headers={\"Content-Type\":\"application/json\",**({\"X-Confirm\":\"true\"} if c else {})}),timeout=20).read().decode());O=json.loads(C(\"orders_list\",{\"status\":\"open\",\"limit\":50},False,1)[\"result\"][\"content\"][0][\"text\"]);[C(\"order_cancel\",{\"order_id\":o[\"id\"]},True,100+k) for k,o in enumerate([x for x in O if str(x.get(\"symbol\",\"\")).upper()==\"AAPL\"],1)];A=json.loads(C(\"account_get\",{},False,2)[\"result\"][\"content\"][0][\"text\"]);print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"))" && WATCHLIST_TICKERS=AAPL DIRECT_ALPACA_ONLY_MODE=true DIRECT_FALLBACK_ACTION_OVERRIDE=buy LOCK_WAIT_SECONDS=0 MAX_PARAREL_CRONTASKS_RUN=5 RUN_TIMEOUT_SECONDS=1500 HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true TIMEOUT_RETEST_ATTEMPTS=0 /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/daily_investment_watchlist_report_generator.sh --run-now && tail -n 20 /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.log'
+alias hb-buy-test-clean='cd /home/me/honey-barrel/honey-barrel-dev && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";C=lambda n,a=None,c=False,i=1:json.loads(u.urlopen(u.Request(M,data=json.dumps({\"jsonrpc\":\"2.0\",\"id\":i,\"method\":\"tools/call\",\"params\":{\"name\":n,\"arguments\":a or {}}}).encode(),headers={\"Content-Type\":\"application/json\",**({\"X-Confirm\":\"true\"} if c else {})}),timeout=20).read().decode());O=json.loads(C(\"orders_list\",{\"status\":\"open\",\"limit\":50},False,1)[\"result\"][\"content\"][0][\"text\"]);[C(\"order_cancel\",{\"order_id\":o[\"id\"]},True,100+k) for k,o in enumerate([x for x in O if str(x.get(\"symbol\",\"\")).upper()==\"AAPL\"],1)];A=json.loads(C(\"account_get\",{},False,2)[\"result\"][\"content\"][0][\"text\"]);print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"))" && WATCHLIST_TICKERS=AAPL DIRECT_ALPACA_ONLY_MODE=true DIRECT_FALLBACK_ACTION_OVERRIDE=buy LOCK_WAIT_SECONDS=0 MAX_PARAREL_CRONTASKS_RUN=5 RUN_TIMEOUT_SECONDS=1500 HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true TIMEOUT_RETEST_ATTEMPTS=0 /home/me/honey-barrel/honey-barrel-dev/scripts/daily_investment_watchlist_report_generator.sh --run-now && tail -n 20 /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/daily_investment_watchlist_report_generator.log'
 
-alias hb-status='cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";C=lambda n,a=None,i=1:json.loads(u.urlopen(u.Request(M,data=json.dumps({\"jsonrpc\":\"2.0\",\"id\":i,\"method\":\"tools/call\",\"params\":{\"name\":n,\"arguments\":a or {}}}).encode(),headers={\"Content-Type\":\"application/json\"}),timeout=20).read().decode());A=json.loads(C(\"account_get\",{},1)[\"result\"][\"content\"][0][\"text\"]);O=json.loads(C(\"orders_list\",{\"status\":\"open\",\"limit\":50},2)[\"result\"][\"content\"][0][\"text\"]);aapl=[o for o in O if str(o.get(\"symbol\",\"\")).upper()==\"AAPL\"];print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"));print(\"open_orders_total=\",len(O),\"open_aapl=\",len(aapl));[print(\"aapl_open\",x.get(\"id\"),x.get(\"status\"),x.get(\"qty\"),x.get(\"filled_qty\")) for x in aapl]" && echo "--- latest state ---" && cat /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/daily_investment_watchlist_report_generator.state'
+alias hb-status='cd /home/me/honey-barrel/honey-barrel-dev && python3 -c "import json,urllib.request as u;M=\"http://127.0.0.1:3003/mcp\";C=lambda n,a=None,i=1:json.loads(u.urlopen(u.Request(M,data=json.dumps({\"jsonrpc\":\"2.0\",\"id\":i,\"method\":\"tools/call\",\"params\":{\"name\":n,\"arguments\":a or {}}}).encode(),headers={\"Content-Type\":\"application/json\"}),timeout=20).read().decode());A=json.loads(C(\"account_get\",{},1)[\"result\"][\"content\"][0][\"text\"]);O=json.loads(C(\"orders_list\",{\"status\":\"open\",\"limit\":50},2)[\"result\"][\"content\"][0][\"text\"]);aapl=[o for o in O if str(o.get(\"symbol\",\"\")).upper()==\"AAPL\"];print(\"cash=\",A.get(\"cash\"),\"buying_power=\",A.get(\"buying_power\"));print(\"open_orders_total=\",len(O),\"open_aapl=\",len(aapl));[print(\"aapl_open\",x.get(\"id\"),x.get(\"status\"),x.get(\"qty\"),x.get(\"filled_qty\")) for x in aapl]" && echo "--- latest state ---" && cat /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/daily_investment_watchlist_report_generator.state'
 
 alias hb-procs='ps auwxf |egrep -E "investment-analyst|daily_investment|hermes --oneshot|timeout --signal=TERM --kill-after=30|HERMES_ONESHOT_PROMPT=Use" |grep -v "grep" && echo -e "\n-- Processes number: --" && ps auwxf |egrep -E "investment-analyst|daily_investment|hermes --oneshot|timeout --signal=TERM --kill-after=30|HERMES_ONESHOT_PROMPT=Use" |grep -v "grep" |wc -l'
 
 alias hb-procs-kill='P=$(ps -eo pid,args | egrep "daily_investment_watchlist_report_generator.sh --run-now|timeout --signal=TERM --kill-after=30 1500 docker exec|/opt/hermes/bin/hermes --oneshot" | grep -v -E "grep|hb-procs-kill" | awk "{print \$1}" | tr "\n" " "); if [ -n "$P" ]; then echo "Killing PIDs: $P"; kill -TERM $P; else echo "No matching watchlist processes found."; fi; echo -e "\n-- Remaining: --"; hb-procs'
 
-alias hb-hourly-report='cd /home/me/HoneyBarrel/honey-barrel-dev/workspace && /home/me/HoneyBarrel/honey-barrel-dev/workspace/scripts/hourly_watchlist_runtime_report.sh --run-now && L=$(ls -1t /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/hourly_watchlist/hourly_watchlist_*.md 2>/dev/null | head -n 1); echo "--- latest hourly report: $L ---"; [ -n "$L" ] && cat "$L"'
+alias hb-hourly-report='cd /home/me/honey-barrel/honey-barrel-dev && /home/me/honey-barrel/honey-barrel-dev/scripts/hourly_watchlist_runtime_report.sh --run-now && L=$(ls -1t /home/me/honey-barrel/honey-barrel-dev/reports/hourly_watchlist/hourly_watchlist_*.md 2>/dev/null | head -n 1); echo "--- latest hourly report: $L ---"; [ -n "$L" ] && cat "$L"'
 ```
 
 ## 10. Rownoleglosc i stabilnosc

@@ -836,7 +836,7 @@
         } catch (err) {
           termEl.textContent = 'health_check_crontab.log not available yet.\n'
             + 'Start the publisher on the host:\n\n'
-            + '  cd ' + '/home/me/HoneyBarrel/honey-barrel-dev/workspace' + '\n'
+            + '  cd ' + '/home/me/honey-barrel/honey-barrel-dev' + '\n'
             + '  ./scripts/health_check_crontab.sh\n\n'
             + 'Error: ' + String(err && err.message ? err.message : err);
           el('kpi-hermes').textContent = '-';

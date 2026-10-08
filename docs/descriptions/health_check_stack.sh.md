@@ -1,7 +1,7 @@
 [workspace @ubuntoserver]: mbednarski$ ./scripts/health_check_stack.sh --short --max-hermes 30
 == Honey Barrel Stack Health Check ==
 Timestamp: 2026-07-29 14:53:19 CEST
-Workspace: /home/me/HoneyBarrel/honey-barrel-dev/workspace
+Workspace: /home/me/honey-barrel/honey-barrel-dev
 Short mode: true
 Max Hermes threshold: 30
 
@@ -28,17 +28,17 @@ enp0s8 IPv4 matches Ollama subnet: 10.185.223.226 in 10.185.223.x
 Running Hermes processes: 11
 Hermes runtime list (longest -> shortest):
 PID      ELAPSED   STAT   SYMBOL  LOG
-237325   00:21:16 Sl     NFLX    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_NFLX.log
-239747   00:19:15 Sl     NOK     /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_NOK.log
-242925   00:17:14 Sl     NU      /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_NU.log
-245336   00:15:15 Sl     NVDA    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_NVDA.log
-248248   00:13:14 Sl     OPEN    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_OPEN.log
-251069   00:11:14 Sl     PATH    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_PATH.log
-253569   00:09:13 Sl     PLTR    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_PLTR.log
-256715   00:07:13 Sl     PYPL    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_PYPL.log
-259415   00:05:14 Sl     SMCI    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_SMCI.log
-262306   00:03:13 Sl     SOFI    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_SOFI.log
-265460   00:01:15 Sl     TSLA    /home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/.cron_state/cron_TSLA.log
+237325   00:21:16 Sl     NFLX    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_NFLX.log
+239747   00:19:15 Sl     NOK     /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_NOK.log
+242925   00:17:14 Sl     NU      /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_NU.log
+245336   00:15:15 Sl     NVDA    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_NVDA.log
+248248   00:13:14 Sl     OPEN    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_OPEN.log
+251069   00:11:14 Sl     PATH    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_PATH.log
+253569   00:09:13 Sl     PLTR    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_PLTR.log
+256715   00:07:13 Sl     PYPL    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_PYPL.log
+259415   00:05:14 Sl     SMCI    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_SMCI.log
+262306   00:03:13 Sl     SOFI    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_SOFI.log
+265460   00:01:15 Sl     TSLA    /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_TSLA.log
 
 [6/7] hb-procs snapshot
 -- Processes number: --
@@ -52,8 +52,8 @@ cycle_count=1241
 last_status='success'
 last_run_at='2026-07-29T14:30:05+02:00'
 last_exit_code='0'
-last_json_report='/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/investment_analysis_cycle_20260729_145131.json'
-last_md_report='/home/me/HoneyBarrel/honey-barrel-dev/workspace/reports/investment_analysis_cycle_20260729_145131.md'
+last_json_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20260729_145131.json'
+last_md_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20260729_145131.md'
 
 == Summary ==
 Section              | Sts  | Details

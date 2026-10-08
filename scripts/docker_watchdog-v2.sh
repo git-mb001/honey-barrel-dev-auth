@@ -130,6 +130,55 @@ restart_service() {
 
     log "[$service] Restart completed. Waiting ${RESTART_SLEEP}s..."
     sleep "$RESTART_SLEEP"
+
+    # v2.3.0: after a hermes restart, kill zombie hermes --oneshot processes.
+    # The watchdog recreates the hermes service, but processes spawned with
+    # `docker exec ... sh -lc 'hermes --oneshot ...'` survive the container
+    # restart, leaking 10+ worker slots. This cleanup runs only after the
+    # hermes service is restarted (not for other services).
+    if [[ "$service" == "hermes" ]]; then
+        cleanup_zombie_hermes_oneshot
+    fi
+}
+
+# v2.3.0: kill zombie hermes --oneshot processes inside the hermes container.
+# The watchdog recreates the hermes service but processes spawned with
+# `docker exec ... sh -lc 'hermes --oneshot ...'` survive the container
+# restart, leaking 10+ worker slots. This cleanup runs after every hermes
+# restart so no zombie process keeps a slot occupied.
+cleanup_zombie_hermes_oneshot()
+{
+    local container_id hermes_pids zombie_pids
+    container_id="$(docker inspect --format '{{.Id}}' hermes 2>/dev/null || true)"
+
+    if [[ -z "$container_id" ]]; then
+        log "WARN" "cleanup_zombie_hermes_oneshot: hermes container not found, skipping"
+        return 0
+    fi
+
+    # Kill every process inside the hermes container that matches
+    # 'hermes --oneshot'. These are worker processes whose exit code was
+    # 124 (timeout) and whose status was never recorded by the rotator:
+    # the rotator only records status when it reaps the RUNNING dir, but
+    # the zombie 'sh -lc hermes --oneshot' process outlives the container.
+    hermes_pids="$(docker exec hermes ps -eo pid,args 2>/dev/null | grep '[h]ermes --oneshot' | awk '{print $1}' || true)"
+    if [[ -n "$hermes_pids" ]]; then
+        log "CLEAN" "cleanup_zombie_hermes_oneshot: killing hermes oneshot pid(s): $hermes_pids"
+        docker exec hermes bash -c "kill -9 $hermes_pids 2>/dev/null || true" 2>/dev/null || true
+        sleep 2
+        # Verify and force-kill any that still survived
+        hermes_pids="$(docker exec hermes ps -eo pid,args 2>/dev/null | grep '[h]ermes --oneshot' | awk '{print $1}' || true)"
+        if [[ -n "$hermes_pids" ]]; then
+            log "WARN" "cleanup_zombie_hermes_oneshot: forced kill of surviving pid(s): $hermes_pids"
+            docker exec hermes bash -c "kill -9 $hermes_pids 2>/dev/null || true" 2>/dev/null || true
+        fi
+    fi
+
+    # Fallback: purge the hermes container's /tmp and /var/run to break any
+    # lingering sh -lc wrappers that still reference the old pid namespace.
+    docker exec hermes bash -c 'pkill -9 -f "hermes --oneshot" 2>/dev/null || true; sleep 1; true' 2>/dev/null || true
+
+    log "CLEAN" "cleanup_zombie_hermes_oneshot: done"
 }
 
 docker_status() {

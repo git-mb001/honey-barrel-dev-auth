@@ -97,7 +97,7 @@ ALPACA_MCP_CONTAINER="${ALPACA_MCP_CONTAINER_NAME:-alpaca-mcp}"             # De
 SCRIPT_PATH="$ROOT/scripts/daily_investment_watchlist_report_generator.sh" 
 RUN_MODE="cron"
 LOCK_WAIT_SECONDS="${LOCK_WAIT_SECONDS:-180}"                               # Default wait time for acquiring the lock before failing the run (in seconds).
-MAX_PARAREL_CRONTASKS_RUN="${MAX_PARAREL_CRONTASKS_RUN:-10}"                 # Maximum number of parallel cron tasks allowed to run at the same time (to avoid overloading the system).
+MAX_PARAREL_CRONTASKS_RUN="${MAX_PARAREL_CRONTASKS_RUN:-6}"                 # Maximum number of parallel cron tasks allowed to run at the same time (to avoid overloading the system). Default 6 = 5-min rotator cadence: RUN_TIMEOUT(1500)/300 ≈ 5 steady-state jobs + burst buffer (was 10). The rotator passes its own value explicitly at job launch.
 WATCHLIST_TICKERS="${WATCHLIST_TICKERS:-}"                              # Default watchlist tickers to use for the investment analysis cycle. Comma-separated list of stock symbols.
 BUY_CONFIDENCE_THRESHOLD="${BUY_CONFIDENCE_THRESHOLD:-0.65}"                # Minimum confidence required before BUY execution is allowed.
 SELL_CONFIDENCE_THRESHOLD="${SELL_CONFIDENCE_THRESHOLD:-0.60}"              # Maximum confidence threshold for SELL execution in fallback mode.
@@ -139,7 +139,7 @@ TERMINAL_MCP_CONTAINER="${TERMINAL_MCP_CONTAINER_NAME:-stdio-terminal}"         
 ##
 PROMPT="Use only MCP tools. Do not use narrative mode and don't ask for update. Run investment-analysis-cycle skill as an orchiestrator for task from watchlist ${WATCHLIST_TICKERS}: 1) Call alpaca clock_get and quote_latest. 2) Compute confidence-based sizing using /workspace/docs/INVESTMENT_ANALYST_CONFIDENCE_POLITYCS.md with: buy_confidence_threshold=${BUY_CONFIDENCE_THRESHOLD}, base_notional_per_trade=${BASE_NOTIONAL_PER_TRADE_USD}, max_notional_per_symbol=${MAX_NOTIONAL_PER_SYMBOL_USD}, min_trade_qty=${MIN_TRADE_QTY}, qty_step=${QTY_STEP}. Use target_notional = min(base_notional_per_trade + max(0, confidence - buy_confidence_threshold) * 100, max_notional_per_symbol). Use final_qty = max(min_trade_qty, floor((target_notional / current_price) / qty_step) * qty_step). 3) Execute one real Alpaca write order now via order_place_market or order_place_limit using that final_qty. 4) Verify the order via alpaca read call. 5) Return compact JSON only with: order_id, order_status, symbol, submitted_at, current_price, final_qty, target_notional, confidence, sizing_rationale. If direct tool name is unavailable, call tools/list and use the exposed alias that ends with order_place_market or order_place_limit. If no real write is executed because X-Confirm confirmation is missing, set sizing_rationale exactly to: Order placement failed due to missing Alpaca confirmation credentials (X-Confirm: true). Required trade size calculated as a Market Order."
 FINANCIAL_STRATEGY_ENABLED="true"
-FINANCIAL_STRATEGY_FILE="strategies/HTMR‑Mini Strategy.md"
+FINANCIAL_STRATEGY_FILE="strategies/HTMR-Full_+_ATR‑Swing_Strategy.md"
 SIMULATION_PATTERN='simulat|Simulation/Data Aggregation|tool limitations|could not be executed via a specific tool call|conceptually followed|No trade executed|simulated-due-to-mcp-failure|mock_[a-zA-Z0-9_-]*|MOCK_TIMESTAMP|ORDER_[0-9]{10,}_[A-Z0-9_]+|"order_id"[[:space:]]*:[[:space:]]*"(mock_[^"]*|abc123def456|ORDER_[0-9]{10,}_[A-Z0-9_]+|MOCK_[^"]*|MOCK_TIMESTAMP[^"]*)"|"submitted_at"[[:space:]]*:[[:space:]]*"(YYYY|yyyy)-|absolute pathway|Alpaca SDK client library|programmatic tool execution within this sandbox environment failed|using the derived values from the successful simulation of the logic|providing the final compact JSON report as requested|real order was simulated|fulfilling the "Real-Execution Requirement"|backed by real tool output'
 INVALID_EXECUTION_PATTERN='alpaca-cli|command not found|not found in the container|could not be found in PATH|execute_code|delegate_task|simulate and execute|subagent|Task 0 \(Analyst Phase\)|Task 1 \(Broker Phase\)|I need clarification|Timeout Adjustment|NameError: name '\''json'\'' is not defined'
 ##
@@ -185,9 +185,9 @@ Environment overrides:
   DAILY_WATCHLIST_CRON_SCHEDULE (default: */30 * * * *)
   HERMES_CONTAINER_NAME         (default: hermes)
   ALPACA_MCP_CONTAINER_NAME     (default: alpaca-mcp)
-  RUN_TIMEOUT_SECONDS           (default: 1500)
+  RUN_TIMEOUT_SECONDS           (default: 1800)
   LOCK_WAIT_SECONDS             (default: 300, used by --run-now)
-  MAX_PARAREL_CRONTASKS_RUN    (default: 1)
+  MAX_PARAREL_CRONTASKS_RUN    (default: 6)
   WATCHLIST_TICKERS             (default: AAPL, GOOGL, AMZN)
   ALPACA_MIN_ORDER_NOTIONAL_USD (default: 1.00)
   MCP_PREFLIGHT_RETRIES         (default: 3)
@@ -227,14 +227,14 @@ WATCHLIST_TICKERS='AAPL' \\
 HERMES_MCP_BOOTSTRAP_STRICT=false \\
 DISABLE_TERMINAL_MCP_FOR_RUN=true \\
 HERMES_PERSISTENT_READY_WARMUP=false \\
-RUN_TIMEOUT_SECONDS=1500 \\
+RUN_TIMEOUT_SECONDS=1800 \\
 TIMEOUT_RETEST_ATTEMPTS=0 \\
 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true \\
 DIRECT_ALPACA_ONLY_MODE=false \\
 $SCRIPT_PATH --run-now
 
 # Matching cron entry (every 30 min)
-*/30 * * * * umask 0007; cd $ROOT && LOCK_WAIT_SECONDS=300 MAX_PARAREL_CRONTASKS_RUN=1 WATCHLIST_TICKERS='AAPL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true HERMES_PERSISTENT_READY_WARMUP=false RUN_TIMEOUT_SECONDS=1500 TIMEOUT_RETEST_ATTEMPTS=0 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false $SCRIPT_PATH --run-now >> $STATE_DIR/cron_AAPL.log 2>&1
+*/30 * * * * umask 0007; cd $ROOT && LOCK_WAIT_SECONDS=300 MAX_PARAREL_CRONTASKS_RUN=1 WATCHLIST_TICKERS='AAPL' HERMES_MCP_BOOTSTRAP_STRICT=false DISABLE_TERMINAL_MCP_FOR_RUN=true HERMES_PERSISTENT_READY_WARMUP=false RUN_TIMEOUT_SECONDS=1800 TIMEOUT_RETEST_ATTEMPTS=0 DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE=true DIRECT_ALPACA_ONLY_MODE=false $SCRIPT_PATH --run-now >> $STATE_DIR/cron_AAPL.log 2>&1
 EOF
 }
 
@@ -452,6 +452,9 @@ check_hermes_mcp_bootstrap() {
 ensure_hermes_ready_for_attempt() {
   if ! check_mcp_from_hermes; then
     echo "hermes mcp preflight is not ready for a oneshot attempt" >&2
+    # v2.6.0: mirror MCP preflight outcomes into the run log — a dead or
+    # unready MCP server must be visible in the run log, not only on stderr.
+    echo "[$(date -Iseconds)] mcp_preflight phase=entry result=failed check=check_mcp_from_hermes" >> "$run_log"
     return 1
   fi
 
@@ -462,11 +465,14 @@ ensure_hermes_ready_for_attempt() {
     # the whole stack restarts in a loop (hermes never finishes booting).
     if [[ "$HERMES_MCP_BOOTSTRAP_STRICT" == "true" ]]; then
       echo "hermes mcp bootstrap is not ready for a oneshot attempt" >&2
+      echo "[$(date -Iseconds)] mcp_preflight phase=bootstrap result=failed strict=true" >> "$run_log"
       return 1
     fi
     echo "warning: hermes mcp bootstrap below threshold; continuing because HERMES_MCP_BOOTSTRAP_STRICT=false" >&2
+    echo "[$(date -Iseconds)] mcp_preflight phase=bootstrap result=below-threshold strict=false continuing=true" >> "$run_log"
   fi
 
+  echo "[$(date -Iseconds)] mcp_preflight phase=entry result=ready" >> "$run_log"
   return 0
 }
 
@@ -486,6 +492,45 @@ append_timeout_diagnostics() {
       done' 2>&1 || true
     echo "--- hermes logs tail ---"
     docker logs "$HERMES_CONTAINER" --tail=120 2>&1 || true
+  } >> "$run_log"
+}
+
+# v2.6.0: mcp-preflight — snapshot of every MCP process this run depends on,
+# measured from INSIDE the hermes container (the actual MCP consumer, so the
+# latency reflects what hermes will experience). Written at run start so a
+# dead server can never again be invisible in the run log.
+append_mcp_preflight_snapshot() {
+  local phase="${1:-start}" out url code latency hostport healthy total
+  out="$(docker exec "$HERMES_CONTAINER" sh -lc '
+    for u in \
+      http://alpaca-mcp:3001/health \
+      http://investment-analyst-api:8001/health \
+      http://workspace-mcp:3001/health \
+      http://mcp-toolbox:3001/health \
+      http://stdio-terminal:3002/health; do
+        r=$(curl -sS -o /dev/null --max-time 3 -w "%{http_code} %{time_total}" "$u" 2>/dev/null) || r="000 0"
+        echo "$u $r"
+      done' 2>/dev/null || true)"
+  healthy=0
+  total=0
+  {
+    echo "# mcp-preflight phase=${phase} container=${HERMES_CONTAINER}"
+    while read -r url code latency; do
+      [[ -n "$url" ]] || continue
+      total=$((total + 1))
+      hostport="${url#http://}"
+      hostport="${hostport%%/*}"
+      if [[ "$code" == "200" ]]; then
+        healthy=$((healthy + 1))
+        printf '[%s] mcp_process server=%s status=%s latency_s=%s url=%s\n' "$(date -Iseconds)" "$hostport" "$code" "$latency" "$url"
+      else
+        printf '[%s] mcp_process server=%s status=%s FAILED url=%s\n' "$(date -Iseconds)" "$hostport" "${code:-000}" "$url"
+      fi
+    done <<< "$out"
+    if (( total == 0 )); then
+      printf '[%s] mcp_process_error container=%s docker-exec-failed (hermes container down?)\n' "$(date -Iseconds)" "$HERMES_CONTAINER"
+    fi
+    printf '[%s] mcp_preflight phase=%s healthy=%s/%s\n' "$(date -Iseconds)" "$phase" "$healthy" "$total"
   } >> "$run_log"
 }
 
@@ -743,6 +788,481 @@ except Exception as exc:
   return 1
 }
 
+append_mcp_call_trace() {
+  # Append an ALPACA MCP CALL TRACE section to the per-symbol run log.
+  #
+  # What it does: scans the alpaca-mcp container log for the window of this
+  # run (between $run_started_epoch and now) and lists every outbound Alpaca
+  # REST call that hermes triggered via tools/call, i.e. when each call to
+  # the Alpaca API happened and which one it was.
+  #
+  # How it works: the MCP debug log does NOT contain tool names (only
+  # `MCP REQUEST method=tools/call`), so each call is reconstructed from the
+  # urllib3 DEBUG line that follows it (HTTP method + path + status). The
+  # mapping endpoint->tool mirrors alpaca-mcp/app/tools.py + alpaca_client.
+  # Timestamps come straight from the MCP log lines (container local time);
+  # `docker logs` has no sub-second --since filter, so the window is applied
+  # with awk on the log timestamp instead.
+  #
+  # Caveats (read before trusting the trace blindly):
+  #  - up to ~10 runs execute hermes in parallel against ONE shared
+  #    alpaca-mcp container, and the log carries no symbol/run id, so calls
+  #    from sibling runs inside the same window are included and marked
+  #    `scope=window-shared`. Attribution to THIS symbol is exact only for
+  #    order_place_* lines whose path embeds the symbol (marked
+  #    `scope=symbol:<SYM>`).
+  #  - write calls (order_place_*/order_cancel/position_close) are exact:
+  #    their HTTP method+path is unambiguous.
+  #  - read calls are best-effort labels (marked with `~`): several tools
+  #    share one endpoint (e.g. GET /v2/orders?... is orders_list or
+  #    orders_count probe; GET /v2/account is account_get).
+  #  - if the container log was rotated/truncated mid-run the section says
+  #    so instead of printing a partial list silently.
+  local trace_start_epoch trace_end_epoch trace_start_ts trace_end_ts
+  trace_start_epoch="${run_started_epoch:-$(date +%s)}"
+  trace_end_epoch="$(date +%s)"
+  # Timestamps as fixed-width strings "YYYY-MM-DD HH:MM:SS,mmm" so awk can
+  # filter the window with plain string comparison (no date fork per line).
+  # Container and host share TZ, so formatting the epoch locally matches.
+  trace_start_ts="$(date -d "@$trace_start_epoch" '+%F %T' 2>/dev/null || echo '')"
+  trace_end_ts="$(date -d "@$trace_end_epoch" '+%F %T' 2>/dev/null || echo '')"
+  {
+    echo "--- alpaca-mcp-call-trace ---"
+    echo "[$(date -Iseconds)] mcp_trace window_start_epoch=$trace_start_epoch window_end_epoch=$trace_end_epoch scope_note=up-to-10-parallel-runs-share-one-alpaca-mcp-log"
+    docker logs "$ALPACA_MCP_CONTAINER" 2>&1 | awk -v s="$trace_start_ts" -v e="$trace_end_ts" '
+      # Window filter: log ts "YYYY-MM-DD HH:MM:SS,mmm" vs "YYYY-MM-DD HH:MM:SS"
+      # bounds. Char 20 is "," (millis); truncate to 19 chars for compare.
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}/ {
+        ts19 = substr($0, 1, 19)
+        if (s != "" && ts19 < s) next
+        if (e != "" && ts19 > e) next
+        # Outbound Alpaca REST call issued for a tools/call: timestamp + method + path + status.
+        # Sample: 2026-10-06 17:22:59,036 DEBUG urllib3.connectionpool https://api.alpaca.markets:443 "GET /v2/orders?status=all&limit=100 HTTP/1.1" 200 None
+        if (match($0, /urllib3\.connectionpool (https?:\/\/[^ ]+ )?"([A-Z]+) ([^ ]+) HTTP\/[0-9.]+" ([0-9]{3})/, m)) {
+          method = m[2]; path = m[3]; status = m[4]
+          ts = substr($0, 1, 23)
+          tool = "~unmapped"
+          scope = "scope=window-shared"
+          # ---- write calls: exact mapping (method+path unambiguous) ----
+          if (method == "POST" && path == "/v2/orders")               { tool = "order_place_market|order_place_limit" }
+          else if (method == "DELETE" && path ~ /^\/v2\/orders\//)    { tool = "order_cancel" }
+          else if (method == "DELETE" && path ~ /^\/v2\/positions\//) { tool = "position_close" }
+          # ---- read calls: best-effort labels (shared endpoints) ----
+          else if (method == "GET" && path ~ /^\/v2\/orders/)         { tool = "~orders_list|orders_count-probe" }
+          else if (method == "GET" && path ~ /^\/v2\/positions/)      { tool = "~positions_list|position_get" }
+          else if (method == "GET" && path == "/v2/account")          { tool = "~account_get" }
+          else if (method == "GET" && path == "/v2/clock")            { tool = "clock_get" }
+          else if (method == "GET" && path ~ /^\/v2\/stocks\//)       { tool = "quote_latest|bars_get" }
+          else if (method == "GET" && path ~ /^\/v2\/assets/)         { tool = "~assets_lookup" }
+          # Symbol attribution: only position paths embed the symbol.
+          if (match(path, /^\/v2\/positions\/([^ ?\/]+)/, sm))        { scope = "scope=symbol:" sm[1] }
+          printf "%s %s %s status=%s tool=%s %s\n", ts, method, path, status, tool, scope
+          count++
+        }
+      }
+      END { if (count == 0) print "mcp_trace_calls=0 note=no-outbound-alpaca-calls-in-window-or-log-rotated" }
+    ' 2>/dev/null || echo "mcp_trace_unavailable=true note=docker-logs-or-awk-error"
+  } >> "$run_log"
+}
+
+# ---------------------------------------------------------------------------
+# Append prediction / decision trace to the RUN LOG. Call right after
+# append_mcp_call_trace() so the full hermes oneshot output is already
+# present. Extracts analyst predictions and trading decisions from:
+#   1) pipe style analyst lines (contract):
+#        tool_call=investment-analyst-api|model_predict|ticker=GOOGL|action=BUY|
+#        confidence=0.7231|decision=BUY|rationale=...
+#   2) JSON lines carrying `per_symbol_decisions` (same contract as
+#      infer_direct_fallback_signal_from_log), e.g.
+#      {"per_symbol_decisions": {"MSFT": {"signal": "SELL", "confidence": 0.61}}}
+#   3) the final compact decision JSON requested from the prompt (symbol,
+#      confidence, sizing_rationale, action/decision when present).
+#
+# Informational only: appends `# prediction-decision-trace` rows and never
+# changes run status. When nothing parseable is found it records
+# `mcp_decision_unavailable=true` (also status neutral). The emitted wording
+# deliberately avoids the status keywords scanned by derive_run_status() and
+# the run-log pattern gates (SIMULATION_PATTERN / INVALID_EXECUTION_PATTERN).
+# ---------------------------------------------------------------------------
+append_prediction_decision_section() {
+  local run_log="${1:-}" rows=""
+  [[ -n "${run_log}" && -f "${run_log}" ]] || return 0
+
+  rows="$(python3 - <<'PY' "${run_log}" 2>/dev/null
+import json
+import re
+import sys
+from datetime import datetime
+
+path = sys.argv[1]
+rows = []
+seen = set()
+
+WORD_RE = re.compile(r"[A-Z0-9.\-]{1,12}")
+CONF_RE = re.compile(r"[0-9]*\.?[0-9]+")
+TS_RE = re.compile(r"\[?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})")
+ANALYST_TOOLS = {"model_predict", "analyze_stock", "analyze_watchlist"}
+NOW_TS = datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def word(value):
+    if isinstance(value, (dict, list)):
+        return ""
+    return str(value if value is not None else "").strip().upper()
+
+
+def conf_text(value):
+    if isinstance(value, bool):
+        return "n/a"
+    if isinstance(value, (int, float)):
+        return str(value)
+    text = str(value if value is not None else "").strip()
+    return text if CONF_RE.fullmatch(text) else "n/a"
+
+
+def clean(value, limit=200):
+    text = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
+    return text[:limit]
+
+
+def add(ts, tool, symbol, signal, confidence, decision, rationale):
+    symbol = word(symbol)
+    if not WORD_RE.fullmatch(symbol or ""):
+        return
+    key = (symbol, tool)
+    if key in seen:
+        return
+    seen.add(key)
+    rows.append(
+        "%s | tool=%s | symbol=%s | signal=%s | confidence=%s | decision=%s | rationale=%s"
+        % (ts, tool, symbol, word(signal) or "n/a", conf_text(confidence),
+           word(decision) or "n/a", clean(rationale) or "n/a")
+    )
+
+
+with open(path, "r", encoding="utf-8", errors="ignore") as handle:
+    for raw in handle:
+        line = raw.rstrip("\n")
+        found = TS_RE.match(line)
+        ts = found.group(1) if found else NOW_TS
+
+        # 1) pipe style analyst tool_call line
+        if "tool_call=investment-analyst-api" in line:
+            parts = line.split("tool_call=", 1)[1].split("|")
+            start = 2
+            tool = parts[1].strip() if len(parts) > 1 else ""
+            if parts and parts[0].strip() in ANALYST_TOOLS:
+                start = 1
+                tool = parts[0].strip()
+            fields = {}
+            rationale_bits = []
+            collecting = False
+            for chunk in parts[start:]:
+                if collecting:
+                    rationale_bits.append(chunk)
+                elif "=" in chunk:
+                    key, value = chunk.split("=", 1)
+                    if key.strip() == "rationale":
+                        collecting = True
+                        rationale_bits.append(value)
+                    else:
+                        fields[key.strip()] = value.strip()
+            if tool in ANALYST_TOOLS:
+                symbol = fields.get("ticker") or fields.get("symbol") or ""
+                signal = fields.get("action") or ""
+                decision = fields.get("decision") or fields.get("action") or ""
+                if symbol and (signal or decision):
+                    add(ts, tool, symbol, signal, fields.get("confidence", ""),
+                        decision, "|".join(rationale_bits))
+            continue
+
+        # 2) JSON line with per_symbol_decisions
+        if "per_symbol_decisions" in line:
+            try:
+                payload = json.loads(line.strip())
+            except Exception:
+                payload = None
+            if isinstance(payload, dict):
+                decisions = payload.get("per_symbol_decisions")
+                if isinstance(decisions, dict):
+                    for symbol, entry in decisions.items():
+                        if isinstance(entry, dict):
+                            add(ts, "per_symbol_decisions", symbol,
+                                entry.get("signal") or entry.get("action") or "",
+                                entry.get("confidence", ""),
+                                entry.get("decision") or entry.get("signal") or entry.get("action") or "",
+                                entry.get("rationale") or entry.get("reason") or "")
+                        else:
+                            hit = re.search(r"\b(BUY|SELL|HOLD)\b", str(entry), re.IGNORECASE)
+                            if hit:
+                                add(ts, "per_symbol_decisions", symbol, hit.group(1), "",
+                                    hit.group(1), entry)
+                elif isinstance(decisions, str):
+                    for symbol, signal in re.findall(
+                        r"([A-Z]{1,6})[^A-Z]*(BUY|SELL|HOLD)", decisions, re.IGNORECASE
+                    ):
+                        add(ts, "per_symbol_decisions", symbol, signal, "", signal, "")
+            continue
+
+        # 3) final compact decision JSON from the prompt contract
+        if '"symbol"' in line and '"sizing_rationale"' in line:
+            begin = line.find("{")
+            end = line.rfind("}")
+            payload = None
+            if begin != -1 and end > begin:
+                try:
+                    payload = json.loads(line[begin:end + 1])
+                except Exception:
+                    payload = None
+            if isinstance(payload, dict) and isinstance(payload.get("symbol"), str):
+                add(ts, "hermes_final_decision", payload.get("symbol"),
+                    payload.get("signal") or "", payload.get("confidence", ""),
+                    payload.get("action") or payload.get("decision") or "",
+                    payload.get("sizing_rationale") or "")
+
+sys.stdout.write("\n".join(rows))
+PY
+)" || rows=""
+
+  {
+    echo ""
+    echo ""
+    echo "# prediction-decision-trace"
+    if [[ -n "${rows}" ]]; then
+      echo "# analyst_prediction_decision trace: timestamp | tool=... | symbol=... | signal=... | confidence=... | decision=... | rationale=... (mcp_decision_unavailable=false if populated)"
+      printf '%s\n' "${rows}"
+      echo "mcp_decision_unavailable=false"
+    else
+      echo "# analyst_prediction_decision trace: no investment-analyst-api model_predict/analyze_stock output captured in this run log (mcp_decision_unavailable=true)"
+      echo "mcp_decision_unavailable=true"
+    fi
+  } >> "${run_log}"
+}
+
+# ---------------------------------------------------------------------------
+# Hermes session trace + run heartbeat (v2.5.0)
+#
+# hermes --oneshot deliberately prints ONLY the final response text ("no
+# tool previews, no session_id line"), so the MCP work of a run (analyst
+# predictions, alpaca orders, skill file reads) never reaches stdout and the
+# run log used to stay empty until the very end. The full transcript of
+# every turn - tool calls, tool results and assistant messages - IS persisted
+# in the hermes state database (sessions/messages tables inside the container
+# at /opt/data/state.db). The helpers below expose it:
+#
+#   hermes_session_trace_query  shared read-only sqlite query (runs inside
+#                               the hermes container via docker exec)
+#   append_hermes_session_trace appends the full trace to the run log; call
+#                               right after append_prediction_decision_section
+#   start_run_heartbeat         background loop appending a heartbeat line
+#                               (elapsed + live orders count + last MCP tool)
+#                               every HEARTBEAT_INTERVAL_SECONDS while the
+#                               oneshot runs, so a live-tailed run log shows
+#                               progress instead of minutes of silence
+# ---------------------------------------------------------------------------
+hermes_session_trace_query()
+{
+    local mode="$1" start_epoch="$2" end_epoch="$3"
+
+    docker exec -i \
+        -e HB_MODE="$mode" \
+        -e HB_START="$start_epoch" \
+        -e HB_END="$end_epoch" \
+        -e HB_TICKERS="$WATCHLIST_TICKERS" \
+        -e HB_MAX_ROWS="${HB_TRACE_MAX_ROWS:-300}" \
+        "$HERMES_CONTAINER" python3 - 2>/dev/null <<'HB_PY' || true
+import json
+import os
+import sqlite3
+import sys
+from datetime import datetime
+
+MODE = os.environ.get("HB_MODE", "trace")
+START = int(float(os.environ.get("HB_START") or "0")) - 60
+END = int(float(os.environ.get("HB_END") or "0")) + 120
+MAX_ROWS = int(float(os.environ.get("HB_MAX_ROWS") or "300"))
+TICKERS = [t.strip().upper() for t in os.environ.get("HB_TICKERS", "").split(",") if t.strip()]
+
+
+def clip(text, limit):
+    return " ".join(str(text or "").split())[:limit]
+
+
+def ts(value):
+    try:
+        return datetime.fromtimestamp(float(value)).strftime("%H:%M:%S")
+    except Exception:
+        return "??:??:??"
+
+
+try:
+    con = sqlite3.connect("file:/opt/data/state.db?mode=ro", uri=True, timeout=5)
+except Exception as exc:
+    print("session_trace_unavailable=true note=%s" % clip(exc, 120))
+    sys.exit(0)
+
+try:
+    rows = con.execute(
+        "SELECT id, started_at, ended_at, message_count, tool_call_count"
+        " FROM sessions WHERE started_at >= ? AND started_at <= ?"
+        " ORDER BY started_at DESC LIMIT 30",
+        (START, END),
+    ).fetchall()
+except Exception as exc:
+    print("session_trace_unavailable=true note=%s" % clip(exc, 120))
+    sys.exit(0)
+
+matched = []
+for sid, started, ended, msg_count, tool_count in rows:
+    first = con.execute(
+        "SELECT content FROM messages WHERE session_id=? AND role='user'"
+        " ORDER BY timestamp ASC LIMIT 1",
+        (sid,),
+    ).fetchone()
+    text = str((first and first[0]) or "").upper()
+    if "WATCHLIST" not in text:
+        continue
+    if TICKERS and not any(t in text for t in TICKERS):
+        continue
+    matched.append((sid, started, ended, msg_count, tool_count))
+
+if MODE == "heartbeat":
+    if not matched:
+        print("hb_sessions=0 hb_tool_msgs=0 hb_last_tool=- hb_last_at=-")
+        sys.exit(0)
+    sid = matched[0][0]
+    last = con.execute(
+        "SELECT tool_name, timestamp FROM messages"
+        " WHERE session_id=? AND role='tool' ORDER BY timestamp DESC LIMIT 1",
+        (sid,),
+    ).fetchone()
+    total = con.execute(
+        "SELECT COUNT(*) FROM messages WHERE session_id=? AND role='tool'",
+        (sid,),
+    ).fetchone()[0]
+    if last:
+        print("hb_sessions=%d hb_tool_msgs=%d hb_last_tool=%s hb_last_at=%s"
+              % (len(matched), total, last[0] or "-", ts(last[1])))
+    else:
+        print("hb_sessions=%d hb_tool_msgs=0 hb_last_tool=- hb_last_at=-"
+              % len(matched))
+    sys.exit(0)
+
+if not matched:
+    print("hermes_session_match=none note=no-session-with-watchlist-ticker-in-window")
+    sys.exit(0)
+
+for sid, started, ended, msg_count, tool_count in matched[:3]:
+    ended_text = ""
+    if ended:
+        try:
+            ended_text = datetime.fromtimestamp(float(ended)).isoformat(timespec="seconds")
+        except Exception:
+            ended_text = str(ended)
+    print("session=%s started=%s ended=%s messages=%s tool_calls=%s"
+          % (sid,
+             datetime.fromtimestamp(float(started)).isoformat(timespec="seconds"),
+             ended_text or "running", msg_count, tool_count))
+    emitted = 0
+    for role, content, tool_calls, tool_name, when in con.execute(
+        "SELECT role, content, tool_calls, tool_name, timestamp FROM messages"
+        " WHERE session_id=? AND role IN ('assistant','tool')"
+        " ORDER BY timestamp ASC",
+        (sid,),
+    ):
+        if emitted >= MAX_ROWS:
+            print("  ... session-trace row-cap=%d reached" % MAX_ROWS)
+            break
+        if role == "tool":
+            print("  %s | tool_result | %s | %s"
+                  % (ts(when), tool_name or "-", clip(content, 300)))
+            emitted += 1
+            continue
+        calls = []
+        if tool_calls:
+            try:
+                parsed = json.loads(tool_calls) if isinstance(tool_calls, str) else tool_calls
+                if isinstance(parsed, list):
+                    calls = parsed
+            except Exception:
+                calls = []
+        for call in calls:
+            if not isinstance(call, dict):
+                continue
+            fn = call.get("function")
+            fn = fn if isinstance(fn, dict) else call
+            name = fn.get("name") or call.get("name") or "-"
+            args = fn.get("arguments") or call.get("arguments") or ""
+            print("  %s | tool_call | %s | %s" % (ts(when), name, clip(args, 240)))
+            emitted += 1
+        if content:
+            print("  %s | assistant | %s" % (ts(when), clip(content, 400)))
+            emitted += 1
+    final = con.execute(
+        "SELECT content FROM messages WHERE session_id=? AND role='assistant'"
+        " AND content IS NOT NULL AND content != ''"
+        " ORDER BY timestamp DESC LIMIT 1",
+        (sid,),
+    ).fetchone()
+    if final:
+        print("  final_assistant | %s" % clip(final[0], 600))
+print("hermes_session_match=%d" % min(len(matched), 3))
+HB_PY
+}
+
+append_hermes_session_trace()
+{
+    local run_log="${1:-}"
+    [[ -n "${run_log}" && -f "${run_log}" ]] || return 0
+
+    {
+        echo ""
+        echo "# hermes-session-trace"
+        hermes_session_trace_query "trace" \
+            "${run_started_epoch:-$(date +%s)}" "$(date +%s)"
+    } >> "${run_log}"
+}
+
+start_run_heartbeat()
+{
+    local run_log="$1"
+    local hb_limit=$(( ${RUN_TIMEOUT_SECONDS:-1800} + 300 ))
+
+    # Idempotent: the attempt loop can re-enter (timeout/mcp-unready retests)
+    # and must not spawn a second heartbeat for the same run.
+    if [[ -n "${heartbeat_pid:-}" ]] && kill -0 "$heartbeat_pid" 2>/dev/null; then
+        return 0
+    fi
+
+    (
+        set +e
+        while true; do
+            sleep "${HEARTBEAT_INTERVAL_SECONDS:-30}"
+            now="$(date +%s)"
+            elapsed=$(( now - ${run_started_epoch:-$now} ))
+            (( elapsed < hb_limit )) || break
+            hb_line="$(hermes_session_trace_query "heartbeat" \
+                "${run_started_epoch:-$now}" "$now" | tail -n 1)"
+            orders="$(ORDERS_COUNT_RETRIES=1 ORDERS_COUNT_RETRY_DELAY_SECONDS=0 \
+                get_alpaca_orders_count 2>/dev/null)"
+            printf '[%s] heartbeat elapsed=%ss orders_count=%s %s\n' \
+                "$(date -Iseconds)" "$elapsed" "${orders:-?}" "${hb_line:-hb_unavailable}" \
+                >> "$run_log"
+        done
+    ) &
+    heartbeat_pid=$!
+}
+
+stop_run_heartbeat()
+{
+    if [[ -n "${heartbeat_pid:-}" ]]; then
+        kill "$heartbeat_pid" 2>/dev/null || true
+        wait "$heartbeat_pid" 2>/dev/null || true
+        heartbeat_pid=""
+    fi
+    return 0
+}
+
 append_alpaca_orders_diagnostics() {
   local phase="$1"
   {
@@ -755,6 +1275,64 @@ append_alpaca_orders_diagnostics() {
     echo "--- alpaca-mcp container ---"
     docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$ALPACA_MCP_CONTAINER" 2>&1 || true
   } >> "$LOG_FILE"
+}
+
+# v2.6.0: alpaca-order-flow — what actually crossed the Alpaca MCP boundary
+# during this run: before/after order counts plus a read-only snapshot of the
+# 10 newest orders (id/symbol/side/qty/status/submitted_at), so "did anything
+# move?" is answerable from the run log alone. NOTE: this calls orders_list
+# (read-only); it never places, cancels or modifies anything.
+append_alpaca_order_flow_section() {
+  local phase="${1:-post-oneshot}" after delta resp parsed line
+  after="$(get_alpaca_orders_count 2>/dev/null || echo unknown)"
+  resp="$(curl -sS --max-time 5 -X POST http://127.0.0.1:3003/mcp \
+    -H 'Content-Type: application/json' \
+    -d '{"jsonrpc":"2.0","id":2002,"method":"tools/call","params":{"name":"orders_list","arguments":{"status":"all","limit":10}}}' 2>/dev/null || true)"
+  parsed="$(printf '%s' "$resp" | python3 -c '
+import json
+import sys
+
+raw = sys.stdin.read()
+try:
+    outer = json.loads(raw)
+    if outer.get("error"):
+        raise ValueError(outer["error"])
+    orders = json.loads(outer["result"]["content"][0]["text"])
+    if not isinstance(orders, list):
+        raise ValueError("orders-payload-not-a-list")
+    if not orders:
+        print("[order] orders_list snapshot empty (account has no orders)")
+    for o in orders[:10]:
+        print("[order] id={id} symbol={symbol} side={side} qty={qty} type={type} "
+              "status={status} filled_qty={filled_qty} submitted_at={submitted_at}".format(
+                  id=o.get("id", "?"),
+                  symbol=o.get("symbol", "?"),
+                  side=o.get("side", "?"),
+                  qty=o.get("qty", "?"),
+                  type=o.get("type", "?"),
+                  status=o.get("status", "?"),
+                  filled_qty=o.get("filled_qty", "?"),
+                  submitted_at=o.get("submitted_at", "?")))
+except Exception as exc:
+    print(f"[order] orders_list snapshot failed error={exc}")
+' 2>/dev/null || true)"
+  {
+    echo "# alpaca-order-flow phase=${phase} note=read-only-orders_list"
+    if [[ "$after" =~ ^[0-9]+$ && "${orders_before:-}" =~ ^[0-9]+$ ]]; then
+      delta=$((after - orders_before))
+      printf '[%s] orders_count phase=%s before=%s after=%s delta=%s\n' "$(date -Iseconds)" "$phase" "$orders_before" "$after" "$delta"
+    else
+      printf '[%s] orders_count phase=%s before=%s after=%s delta=unknown last_error=%s\n' "$(date -Iseconds)" "$phase" "${orders_before:-}" "$after" "${GET_ORDERS_LAST_ERROR:-unknown}"
+    fi
+    if [[ -n "$parsed" ]]; then
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        printf '[%s] %s\n' "$(date -Iseconds)" "$line"
+      done <<< "$parsed"
+    else
+      printf '[%s] [order] orders_list snapshot unavailable (empty response from alpaca-mcp)\n' "$(date -Iseconds)"
+    fi
+  } >> "$run_log"
 }
 
 should_overwrite_latest_alias_with_failure() {
@@ -2149,8 +2727,15 @@ touch "$run_log"
   echo "[$(date -Iseconds)] cycle=$cycle_count status=started run_mode=$RUN_MODE"
   echo "watchlist=${WATCHLIST_TICKERS}"
   echo "run_log=$(basename "$run_log")"
+  # v2.6.0: which rotator tick launched this run (ROTATOR_* exported by
+  # watchlist_rotator_30tickers.sh at job start); direct runs say so.
+  if [[ -n "${ROTATOR_JOB_ID:-}" ]]; then
+    echo "rotator_job=${ROTATOR_JOB_ID} attempt=${ROTATOR_ATTEMPT:-unknown} ticked_at=${ROTATOR_TICK_AT:-unknown} running_at_launch=${ROTATOR_RUNNING_AT_LAUNCH:-unknown} queue_at_launch=${ROTATOR_QUEUE_AT_LAUNCH:-unknown}"
+  else
+    echo "rotator_job=direct-invocation (no rotator tick context in env)"
+  fi
 } > "$run_log"
-RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1500}"
+RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1800}"
 
 orders_before=""
 if get_alpaca_orders_count >/tmp/hb_orders_before_$$.txt 2>/dev/null; then
@@ -2173,6 +2758,10 @@ if [[ ! "$orders_before" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# v2.6.0: Alpaca order inventory baseline in the run log — "what crossed the
+# MCP boundary" starts with the before-count.
+printf '[%s] alpaca_orders phase=before count=%s source=alpaca-mcp.orders_list(status=all,limit=500) note=api-hard-cap-500\n' "$(date -Iseconds)" "$orders_before" >> "$run_log"
+
 max_order_attempts="$ORDER_RETEST_ATTEMPTS"
 order_retest_delay="$ORDER_RETEST_DELAY_SECONDS"
 max_timeout_attempts="$TIMEOUT_RETEST_ATTEMPTS"
@@ -2192,7 +2781,13 @@ max_order_attempts=$((max_order_attempts + 1))
 max_timeout_attempts=$((max_timeout_attempts + 1))
 max_mcp_unready_attempts=$((max_mcp_unready_attempts + 1))
 effective_mcp_servers="$(build_effective_mcp_servers)"
-echo "effective_mcp_servers=${effective_mcp_servers}" >> "$run_log"
+{
+  echo "effective_mcp_servers=${effective_mcp_servers}"
+  # v2.6.0: run configuration context — post-mortem of any run log starts here.
+  echo "run_config run_timeout_seconds=${RUN_TIMEOUT_SECONDS} max_parallel=${MAX_PARAREL_CRONTASKS_RUN} direct_fallback=${DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE} direct_only=${DIRECT_ALPACA_ONLY_MODE}"
+} >> "$run_log"
+# v2.6.0: MCP process health snapshot (containers + latency as hermes sees them).
+append_mcp_preflight_snapshot "start" || true
 
 attempt_index=1
 timeout_attempt_index=1
@@ -2201,6 +2796,8 @@ order_delta_verified=false
 DIRECT_FALLBACK_EXECUTED_WRITE="false"
 DIRECT_FALLBACK_WRITE_EVIDENCE_REQUIRED="true"
 while true; do
+  # v2.6.0: iteration marker — every retry/recovery cycle of the run is visible.
+  echo "[$(date -Iseconds)] run-loop attempt=${attempt_index}/${max_order_attempts} timeout_attempt=${timeout_attempt_index}/${max_timeout_attempts} mcp_unready_attempt=${mcp_unready_attempt_index}/${max_mcp_unready_attempts} order_delta_verified=${order_delta_verified}" >> "$run_log"
   if ! ensure_hermes_ready_for_attempt; then
     if (( mcp_unready_attempt_index < max_mcp_unready_attempts )); then
       {
@@ -2227,6 +2824,12 @@ while true; do
 
   prewarm_hermes_persistent_ready || true
 
+  # v2.5.0: live visibility - while the oneshot runs (hermes prints nothing
+  # until it finishes), append a heartbeat every HEARTBEAT_INTERVAL_SECONDS
+  # with elapsed time, the live Alpaca orders count and the last MCP tool
+  # observed in the hermes session db.
+  start_run_heartbeat "$run_log" || true
+
   set +e
   command_exit_code=255
   if [[ "$DIRECT_ALPACA_ONLY_MODE" == "true" ]]; then
@@ -2236,7 +2839,7 @@ while true; do
   else
     final_prompt="$PROMPT"
     if [[ "$FINANCIAL_STRATEGY_ENABLED" == "true" ]] && [[ -n "$FINANCIAL_STRATEGY_FILE" ]]; then
-      local strategy_path strategy_content strategy_source
+      strategy_path=""; strategy_content=""; strategy_source=""
       IFS=',' read -r -a strategy_files <<< "$FINANCIAL_STRATEGY_FILE"
       strategy_sections=""
       for strategy_entry in "${strategy_files[@]}"; do
@@ -2272,7 +2875,13 @@ $strategy_content"
     command_exit_code=$?
   fi
   set -e
+  stop_run_heartbeat || true
   printf '[%s] oneshot_exit_code=%s\n' "$(date -Iseconds)" "$command_exit_code" >> "$run_log"
+  append_mcp_call_trace || true
+  append_prediction_decision_section "${run_log}" || true
+  append_hermes_session_trace "${run_log}" || true
+  # v2.6.0: orders that crossed the Alpaca MCP boundary during this run.
+  append_alpaca_order_flow_section "post-oneshot" || true
 
   if [[ ${command_exit_code:-255} -ne 0 ]]; then
     last_status="failed"
@@ -2353,7 +2962,20 @@ $strategy_content"
     exit 1
   fi
 
-  if grep -Eiq "$INVALID_EXECUTION_PATTERN" "$run_log"; then
+  # v2.5.0: the SIMULATION/INVALID pattern gates must NOT scan raw
+  # tool_result rows of the hermes session trace. Those rows embed verbatim
+  # third-party content (policy docs, API payloads) whose wording - e.g.
+  # "No trade executed" inside the confidence policy doc, or the word
+  # "simulat*" in any read file - would match SIMULATION_PATTERN and fail
+  # every healthy run that merely reads such a file. Tool names, tool args,
+  # assistant text and the rest of the run log stay fully scanned; the
+  # write-evidence gates below keep scanning the COMPLETE log (the session
+  # trace's order_place rows and order UUIDs strengthen that evidence).
+  run_log_pattern_view() {
+    awk '/ \| tool_result \| / { next } { print }' "$1" 2>/dev/null
+  }
+
+  if run_log_pattern_view "$run_log" | grep -Eiq "$INVALID_EXECUTION_PATTERN"; then
     if [[ "$DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE" == "true" ]] && execute_direct_alpaca_fallback_write; then
       echo "[$(date -Iseconds)] cycle=$cycle_count status=recovery action=direct-alpaca-fallback reason=invalid-execution-path result=success duration_seconds=$(cycle_duration_seconds)" >> "$LOG_FILE"
     else
@@ -2371,7 +2993,7 @@ $strategy_content"
     fi
   fi
 
-  if grep -Eiq "$SIMULATION_PATTERN" "$run_log"; then
+  if run_log_pattern_view "$run_log" | grep -Eiq "$SIMULATION_PATTERN"; then
     if [[ "$DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE" == "true" ]] && execute_direct_alpaca_fallback_write; then
       echo "[$(date -Iseconds)] cycle=$cycle_count status=recovery action=direct-alpaca-fallback reason=simulation-detected result=success duration_seconds=$(cycle_duration_seconds)" >> "$LOG_FILE"
     else
@@ -2428,6 +3050,9 @@ $strategy_content"
     } >> "$LOG_FILE"
     exit 1
   fi
+
+  # v2.6.0: the authoritative gate-side order delta in the run log.
+  printf '[%s] orders_count phase=gate before=%s after=%s delta=%s\n' "$(date -Iseconds)" "$orders_before" "$orders_after" "$((orders_after - orders_before))" >> "$run_log"
 
   if (( orders_after > orders_before )); then
     order_delta_verified=true

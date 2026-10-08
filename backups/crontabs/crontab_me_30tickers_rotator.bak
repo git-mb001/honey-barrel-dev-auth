@@ -1,0 +1,13 @@
+# 
+# (c) 2026 Honey Barrel Labs
+#
+30-59/5 15 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh
+*/5 16-20 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh
+0-45/5 21 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/watchlist_rotator_30tickers.sh
+
+# Required by Cron check script running at SYSTEM STATUS.
+* * * * * flock -n /home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/health_check_crontab.lock -c QUIET=1\ /home/me/honey-barrel/honey-barrel-dev/scripts/health_check_crontab.sh\ --run-now >>/home/me/honey-barrel/honey-barrel-dev/reports/.cron_state/cron_health_check_crontab.log 2>&1 # HB_SYSTEM_STATUS_PUBLISHER
+
+# Required by hourly reports (hourly_watchlist_runtime_report)
+30 15 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/hourly_watchlist_runtime_report.sh
+0 16-21 * * 1-5 /home/me/honey-barrel/honey-barrel-dev/scripts/hourly_watchlist_runtime_report.sh

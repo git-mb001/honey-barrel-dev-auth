@@ -123,9 +123,9 @@ while true
 			[Yy]* )
                 echo -e "\nContinue with \"build (no-cache)\" option.."
 				if [[ "$MODE" == "all" ]]; then
-					docker compose build --no-cache
+					docker compose build --no-cache --progress=plain
 				else
-					docker compose build --no-cache "${SERVICES[@]}"
+					docker compose build --no-cache --progress=plain "${SERVICES[@]}"
 				fi
 				break;;
 			[Nn]* )

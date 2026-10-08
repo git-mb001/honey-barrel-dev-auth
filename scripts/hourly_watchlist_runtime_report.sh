@@ -67,27 +67,27 @@ derive_run_status() {
     return
   fi
 
-  if ! rg -q "oneshot_exit_code=" "$file"; then
+  if ! grep -q "oneshot_exit_code=" "$file"; then
     echo "running"
     return
   fi
 
-  if rg -q "oneshot_exit_code=124" "$file"; then
+  if grep -q "oneshot_exit_code=124" "$file"; then
     echo "timeout"
     return
   fi
 
-  if rg -qi '"status"[[:space:]]*:[[:space:]]*"FAILURE"|simulat|confirmation_required|no real write|failed' "$file"; then
+  if grep -qiE '"status"[[:space:]]*:[[:space:]]*"FAILURE"|simulat|confirmation_required|no real write|failed' "$file"; then
     echo "failed"
     return
   fi
 
-  if rg -qi '"order_id"[[:space:]]*:[[:space:]]*"[0-9a-fA-F-]{36}"|result=OK order_id=' "$file"; then
+  if grep -qiE '"order_id"[[:space:]]*:[[:space:]]*"[0-9a-fA-F-]{36}"|result=OK order_id=' "$file"; then
     echo "success"
     return
   fi
 
-  if rg -q "oneshot_exit_code=0" "$file"; then
+  if grep -q "oneshot_exit_code=0" "$file"; then
     echo "completed"
     return
   fi
@@ -122,7 +122,7 @@ generate_report() {
   IFS=$'\t' read -r end_cash end_bp <<< "$end_snapshot"
 
   local proc_count
-  proc_count="$(ps -eo args | egrep "investment-analyst|daily_investment|hermes --oneshot|timeout --signal=TERM --kill-after=30|HERMES_ONESHOT_PROMPT=Use" | grep -v grep | wc -l | tr -d ' ')"
+  proc_count="$(ps -eo args | grep -E "investment-analyst|daily_investment|hermes --oneshot|timeout --signal=TERM --kill-after=30|HERMES_ONESHOT_PROMPT=Use" | grep -v grep | wc -l | tr -d ' ' || true)"
 
   mapfile -t run_files < <(find "$STATE_DIR" -maxdepth 1 -type f -name 'run_*.log' -mmin -60 | sort -V)
   local run_count="${#run_files[@]}"

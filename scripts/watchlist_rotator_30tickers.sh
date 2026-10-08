@@ -8,7 +8,7 @@
 # PURPOSE
 # -------
 # Persistent FIFO scheduler for the 30-ticker investment watchlist.
-# The script is intended to be executed by cron every 3 minutes and to start
+# The script is intended to be executed by cron every 5 minutes and to start
 # the existing report generator one ticker at a time in persistent rotation.
 #
 # GENERATOR
@@ -90,20 +90,26 @@
 #       OPEN PATH NOK NU AAL ZBAO ZCMD CHAI AEHL FFAI
 #    After FFAI, the next ticker is NVDA.
 #
-# 30 TICKERS x 3 MINUTES
+# 30 TICKERS x 5 MINUTES
 # ----------------------
-# 30 tickers * 3 minutes = 90 minutes for one complete scheduling cadence.
+# 30 tickers * 5 minutes = 150 minutes for one complete scheduling cadence.
+# (2026-10-07: cadence widened from 3 to 5 minutes — steady-state concurrent
+# runs drop from ~RUN_TIMEOUT/180 ≈ 8 to ~RUN_TIMEOUT/300 ≈ 5, matching the
+# 4-slot / 4-CPU-capped Ollama instead of saturating it.)
 # This is a HARD scheduling cadence, not a guarantee that all 30 reports will
-# finish within 90 minutes. Report execution time, retries and the parallel
+# finish within 150 minutes. Report execution time, retries and the parallel
 # job limit can extend the time until all reports are completed.
 #
 # PARALLELISM (v2.2.0) - WHY 10
 # -----------------------------
 # The local Ollama server runs the gemma4-hermes model with
-# OLLAMA_NUM_PARALLEL=10, i.e. it can serve 10 concurrent requests. Ollama
-# queues anything beyond that, so launching more than 10 report generators
-# only adds queueing latency and makes jobs hit RUN_TIMEOUT_SECONDS while
-# doing no useful work. MAX_PARAREL_CRONTASKS_RUN therefore defaults to 10.
+# OLLAMA_NUM_PARALLEL=4 (docker-compose.yml), i.e. it can serve 4 concurrent
+# requests and queues anything beyond that. MAX_PARAREL_CRONTASKS_RUN is a
+# burst cap: at the 5-minute cadence steady-state concurrency is
+# RUN_TIMEOUT/300 ≈ 5 jobs, so the cap binds only at window open (burst).
+# It defaults to 6 (2026-10-07: lowered from 10 to match the 5-minute cadence);
+# launching more than Ollama can serve only adds queueing latency and makes
+# jobs hit RUN_TIMEOUT_SECONDS while doing no useful work.
 #
 # IMPORTANT: raising this limit assumes the generator can actually keep 10
 # Hermes analyses isolated from each other. See KNOWN RISKS below before
@@ -129,14 +135,14 @@
 #
 # RECOMMENDED CRON
 # ----------------
-# If cron should invoke this script every 3 minutes only inside 15:30-21:42:
+# If cron should invoke this script every 5 minutes only inside 15:30-21:45:
 #
-#   30-59/3 15 * * 1-5 /path/to/watchlist_rotator_30tickers_v2.1.sh
-#   */3 16-20 * * 1-5 /path/to/watchlist_rotator_30tickers_v2.1.sh
-#   0-42/3 21 * * 1-5 /path/to/watchlist_rotator_30tickers_v2.1.sh
+#   30-59/5 15 * * 1-5 /path/to/watchlist_rotator_30tickers.sh
+#   */5 16-20 * * 1-5 /path/to/watchlist_rotator_30tickers.sh
+#   0-45/5 21 * * 1-5 /path/to/watchlist_rotator_30tickers.sh
 #
-# If 21:45 should also invoke the script, use 0-45/3 for the last line;
-# the script itself will still reject 21:45 because END is exclusive.
+# (2026-10-07: widened from /3 to /5. The 21:45 invocation never enqueues a
+# new rotation ticker because END is exclusive; it only runs reaping/status.)
 #
 # IMPORTANT DESIGN NOTE
 # ---------------------
@@ -190,11 +196,20 @@ FAILED_DIR="$STATE_DIR/failed"
 # The value below is the SINGLE SOURCE OF TRUTH: the rotator's own admission
 # gate and the MAX_PARAREL_CRONTASKS_RUN entry handed to the generator are both
 # derived from it, so the two layers cannot drift apart.
-MAX_PARAREL_CRONTASKS_RUN="${MAX_PARAREL_CRONTASKS_RUN:-10}"
+# 6 = RUN_TIMEOUT(1500)/300 ≈ 5 steady-state jobs at the 5-min cadence plus a
+# small burst buffer (2026-10-07: lowered from 10 so the window-open burst
+# cannot instantly overflow Ollama's 4 slots and burn worker time in queue).
+MAX_PARAREL_CRONTASKS_RUN="${MAX_PARAREL_CRONTASKS_RUN:-6}"
 
 ROTATOR_LOCK_WAIT_SECONDS="${ROTATOR_LOCK_WAIT_SECONDS:-5}"
-RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1800}"
+RUN_TIMEOUT_SECONDS="${RUN_TIMEOUT_SECONDS:-1500}"
 MAX_RETRIES="${MAX_RETRIES:-3}"
+
+# v2.4.1: hermes container name used by the worker's post-timeout oneshot
+# cleanup. This was referenced but never defined, so under `set -u` the
+# FALLBACK pkill failed with "unbound variable" and zombie `hermes --oneshot`
+# processes were never cleaned up.
+HERMES_CONTAINER="${HERMES_CONTAINER_NAME:-hermes}"
 
 # v2.2.0 additions.
 # Grace period before a RUNNING dir with no usable meta/pid is reclaimed. It
@@ -204,7 +219,18 @@ RUNNING_ORPHAN_GRACE_SECONDS="${RUNNING_ORPHAN_GRACE_SECONDS:-120}"
 
 # Extra slack on top of RUN_TIMEOUT_SECONDS before a job is force-failed by
 # the wall-clock deadline. Guards against recycled PIDs after a reboot.
-STALE_JOB_GRACE_SECONDS="${STALE_JOB_GRACE_SECONDS:-120}"
+# v2.4.0: raised from 120 to 420 so the reap deadline stays ABOVE the
+# worker's own timeout (RUN_TIMEOUT_SECONDS + WORKER_TIMEOUT_SLACK_SECONDS
+# = +240) and never races the generator's post-timeout diagnostics
+# (oneshot_exit_code, MCP/session trace, direct-fallback recovery).
+STALE_JOB_GRACE_SECONDS="${STALE_JOB_GRACE_SECONDS:-420}"
+
+# v2.4.0: the worker's timeout must outlive the generator's OWN inner
+# timeout (RUN_TIMEOUT_SECONDS, which starts several seconds later after
+# preflight). With both set to RUN_TIMEOUT_SECONDS the outer timeout always
+# fired first and killed the generator before it could write oneshot_exit_code
+# and the MCP trace sections, leaving only the 300-byte header in the run log.
+WORKER_TIMEOUT_SLACK_SECONDS="${WORKER_TIMEOUT_SLACK_SECONDS:-240}"
 
 # Hard cap on the pending queue. Bounds memory/disk growth and prevents very
 # stale tickers from being analysed long after their rotation slot.
@@ -230,7 +256,7 @@ LAUNCH_STAGGER_SECONDS="${LAUNCH_STAGGER_SECONDS:-1}"
 # unreachable or does not advertise the setting, the check stays silent rather
 # than guessing, so a wrong OLLAMA_HOST cannot spam the log or stall rotation.
 VERIFY_OLLAMA_PARALLEL="${VERIFY_OLLAMA_PARALLEL:-false}"
-OLLAMA_HOST="${OLLAMA_HOST:-}"
+OLLAMA_HOST="${OLLAMA_HOST:-ollama}"
 
 START_HOUR="${START_HOUR:-15}"
 START_MINUTE="${START_MINUTE:-30}"
@@ -692,7 +718,13 @@ META
 
     : > "$status_file"
 
-    log "START" "Starting job=$job_id ticker=$ticker attempt=$attempt running=$(running_count)/$MAX_PARAREL_CRONTASKS_RUN"
+    # v2.6.0: capture launch context so the generator can write WHICH rotator
+    # tick created this run into its run log (job id, attempt, queue state).
+    local running_at_launch queue_at_launch
+    running_at_launch="$(running_count)"
+    queue_at_launch="$(wc -l < "$QUEUE_FILE" 2>/dev/null || echo 0)"
+
+    log "START" "Starting job=$job_id ticker=$ticker attempt=$attempt running=${running_at_launch}/$MAX_PARAREL_CRONTASKS_RUN queue=${queue_at_launch}"
 
     (
         set +e
@@ -714,24 +746,40 @@ META
         exec 9>&-
 
         export WATCHLIST_TICKERS="$ticker"
-        timeout --signal=TERM --kill-after=30 "$RUN_TIMEOUT_SECONDS" \
-            env "${GENERATOR_ENV[@]}" "$SCRIPT" --run-now \
+        # v2.4.0: worker timeout = inner generator timeout + slack, so the
+        # generator's own timeout fires first and it can finish writing its
+        # run-log diagnostics before this outer timeout kills it.
+        worker_timeout=$(( RUN_TIMEOUT_SECONDS + WORKER_TIMEOUT_SLACK_SECONDS ))
+        timeout --signal=TERM --kill-after=30 "$worker_timeout" \
+            env "${GENERATOR_ENV[@]}" \
+            "ROTATOR_JOB_ID=$job_id" \
+            "ROTATOR_ATTEMPT=$attempt" \
+            "ROTATOR_TICK_AT=$(date '+%Y-%m-%dT%H:%M:%S%z')" \
+            "ROTATOR_RUNNING_AT_LAUNCH=${running_at_launch}/${MAX_PARAREL_CRONTASKS_RUN}" \
+            "ROTATOR_QUEUE_AT_LAUNCH=$queue_at_launch" \
+            "$SCRIPT" --run-now \
             >> "$job_log" 2>&1
         rc=$?
         printf '%s\n' "$rc" > "$status_file"
+        # v2.3.0 fallback-aware recovery (worker side): after a generator
+        # timeout, kill any zombie hermes oneshot this job may have left
+        # behind. Full RUNNING/queue purge is handled by reap_jobs on the
+        # next tick via the 124 status recorded above — the worker must NOT
+        # purge itself, it has no lock and cannot see other jobs.
+        if [[ "$rc" -eq 124 || "$rc" -eq 143 || "$rc" -eq 137 ]]; then
+            printf '%s\n' "[$(date '+%Y-%m-%d %H:%M:%S%z')] [FALLBACK] Generator timed out (rc=$rc) job=$job_id ticker=$ticker" >> "$job_log" 2>&1
+            docker exec -e HERMES_ONESHOT_PROMPT="" "$HERMES_CONTAINER" \
+                bash -c 'pkill -9 -f "hermes --oneshot" 2>/dev/null || true; sleep 2; pgrep -f "hermes --oneshot" >/dev/null 2>&1 && echo "zombie hermes oneshot still alive" || echo "hermes oneshot cleanup done"' >> "$job_log" 2>&1 || true
+        fi
         exit "$rc"
     ) &
 
-    local pid=$!
-    printf '%s\n' "$pid" > "$pid_file"
+    worker_pid=$!
+    printf '%s\n' "$worker_pid" > "$pid_file"
 
-    log "START" "Job started: job=$job_id ticker=$ticker pid=$pid timeout=${RUN_TIMEOUT_SECONDS}s"
+    log "START" "Job started: job=$job_id ticker=$ticker pid=$worker_pid timeout=$((RUN_TIMEOUT_SECONDS + WORKER_TIMEOUT_SLACK_SECONDS))s inner_timeout=${RUN_TIMEOUT_SECONDS}s"
     return 0
 }
-
-###############################################################################
-# FINISH / RETRY
-###############################################################################
 
 finish_success()
 {
@@ -753,6 +801,38 @@ RESULT
 
     rm -rf "$source_dir"
     log "SUCCESS" "Completed job=$job_id ticker=$ticker attempt=$attempt exit_code=$rc"
+}
+
+purge()
+{
+    log "PURGE" "Purging all RUNNING slots, queued jobs and recovered state"
+    rm -rf "$RUNNING_DIR"/* 2>/dev/null || true
+    rm -f "$QUEUE_FILE" 2>/dev/null || true
+    rm -rf "$DONE_DIR"/* 2>/dev/null || true
+    rm -rf "$FAILED_DIR"/* 2>/dev/null || true
+    : > "$QUEUE_FILE" 2>/dev/null || true
+    log "PURGE" "Purge done: running=0 queue=$(queue_size) failed=0"
+}
+
+clear_running_slots()
+{
+    local job_dir job_id pid
+    log "CLEAR" "Clearing RUNNING slots after watchdog/grace recovery"
+    for job_dir in "$RUNNING_DIR"/*; do
+        [[ -d "$job_dir" ]] || continue
+        job_id="$(basename "$job_dir")"
+        pid_file="$job_dir/pid"
+        if [[ -f "$pid_file" ]]; then
+            pid="$(tr -d '[:space:]' < "$pid_file" 2>/dev/null || true)"
+            if [[ "$pid" =~ ^[0-9]+$ ]]; then
+                kill -9 "$pid" 2>/dev/null || true
+                sleep 1
+                kill -9 "$pid" 2>/dev/null || true
+            fi
+        fi
+        rm -rf "$job_dir"
+    done
+    log "CLEAR" "Cleared RUNNING slots: running=$(running_count)"
 }
 
 retry_failed_job()
