@@ -318,3 +318,65 @@ def test_history_trade_notional_normalizes_fills_and_ignores_unexecuted_actions(
     assert api._history_trade_notional(buy) == 100.0
     assert api._history_trade_notional(unexecuted_sell) is None
     assert api._history_trade_notional({"action": "hold", "notional": 100.0}) is None
+
+
+def test_historical_trends_use_daily_snapshots_and_alpaca_backfill():
+    today = date(2026, 9, 24)
+    rows = api._build_portfolio_historical_trends(
+        [],
+        today=today,
+        fallback_strategy="strategies/FALLBACK.md",
+        daily_snapshots=[
+            {
+                "date": "2026-09-23",
+                "buy_notional": 10.0,
+                "sell_notional": 60.0,
+                "trades": 2,
+                "strategy": "SNAP.md",
+                "strategy_source": "daily_snapshot",
+                "source": "daily_snapshot",
+            }
+        ],
+        alpaca_daily={"2026-09-22": {"buy": 5.0, "sell": 0.0, "trades": 1.0}},
+    )
+
+    by_date = {row["date"]: row for row in rows}
+    assert by_date["2026-09-23"]["sell_notional"] == 60.0
+    assert by_date["2026-09-23"]["trend"] == "UP"
+    assert by_date["2026-09-23"]["has_activity"] is True
+    assert by_date["2026-09-23"]["strategy"] == "SNAP.md"
+    assert by_date["2026-09-22"]["buy_notional"] == 5.0
+    assert by_date["2026-09-22"]["has_activity"] is True
+    assert by_date["2026-09-22"]["source"] == "alpaca_orders"
+
+
+def test_upsert_portfolio_daily_snapshot_keeps_peak_and_adds_new_day(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "_REPORTS_DIR", tmp_path)
+    api._upsert_portfolio_daily_snapshot(
+        {
+            "date": "2026-09-23",
+            "buy_notional": 100.0,
+            "sell_notional": 10.0,
+            "trades": 3,
+            "strategy": "A.md",
+            "strategy_source": "configured",
+            "source": "guardrails",
+        }
+    )
+    # A later poll with lower notionals must not erase the day's peak.
+    api._upsert_portfolio_daily_snapshot(
+        {
+            "date": "2026-09-23",
+            "buy_notional": 5.0,
+            "sell_notional": 1.0,
+            "trades": 0,
+            "strategy": "",
+            "strategy_source": "none",
+            "source": "guardrails",
+        }
+    )
+    rows = api._read_portfolio_daily_history()
+    assert len(rows) == 1
+    assert rows[0]["buy_notional"] == 100.0
+    assert rows[0]["sell_notional"] == 10.0
+    assert rows[0]["strategy"] == "A.md"

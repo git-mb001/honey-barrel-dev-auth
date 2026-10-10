@@ -2543,6 +2543,8 @@ ALPACA_MCP_URL = "http://alpaca-mcp:3001"
 DOCKER_SOCKET_PATH = os.getenv("DOCKER_SOCKET_PATH", "/var/run/docker.sock")
 STACK_ENV_FILE = os.getenv("STACK_ENV_FILE", "/workspace/.env")
 PORTFOLIO_HISTORY_DAYS = 5
+PORTFOLIO_DAILY_HISTORY_FILENAME = "portfolio_daily_history.jsonl"
+PORTFOLIO_DAILY_HISTORY_KEEP_DAYS = 60
 
 ALPACA_CONTAINER_NAME = os.getenv("ALPACA_MCP_CONTAINER_NAME", "alpaca-mcp")
 PORTFOLIO_TREND_BARS_LIMIT = 24
@@ -3092,6 +3094,103 @@ def _dedupe_history_records(records: list[dict[str, Any]]) -> list[dict[str, Any
     return list(merged.values())
 
 
+def _portfolio_daily_history_path() -> Path:
+    return _REPORTS_DIR / PORTFOLIO_DAILY_HISTORY_FILENAME
+
+
+def _read_portfolio_daily_history(limit_days: int = PORTFOLIO_DAILY_HISTORY_KEEP_DAYS) -> list[dict[str, Any]]:
+    """Read persisted per-day portfolio snapshots (newest-first)."""
+    history_path = _portfolio_daily_history_path()
+    if not history_path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    try:
+        with history_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    payload = json.loads(line)
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(payload, dict) and str(payload.get("date") or "").strip():
+                    rows.append(payload)
+    except OSError:
+        return []
+    rows.sort(key=lambda r: str(r.get("date") or ""), reverse=True)
+    if limit_days and limit_days > 0:
+        # Keep file bounded but always return newest rows.
+        return rows[:limit_days]
+    return rows
+
+
+def _upsert_portfolio_daily_snapshot(snapshot: dict[str, Any]) -> None:
+    """Persist one snapshot per UTC calendar day (update in place when same day)."""
+    if not isinstance(snapshot, dict):
+        return
+    day_key = str(snapshot.get("date") or "").strip()
+    if not day_key:
+        return
+    try:
+        _REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
+    history_path = _portfolio_daily_history_path()
+    existing: list[dict[str, Any]] = []
+    try:
+        if history_path.is_file():
+            with history_path.open("r", encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        payload = json.loads(line)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(payload, dict) and str(payload.get("date") or "").strip():
+                        existing.append(payload)
+    except OSError:
+        existing = []
+    merged: dict[str, dict[str, Any]] = {}
+    for row in existing:
+        merged[str(row.get("date"))] = row
+    prev = merged.get(day_key, {})
+    # Accumulate intraday maxima so a late-day poll keeps the day's peak
+    # executed notionals even when guardrails reset or activity tools lag.
+    merged_row = dict(prev)
+    merged_row.update(snapshot)
+    for key in ("buy_notional", "sell_notional", "trades", "orders_today"):
+        try:
+            prev_val = float(prev.get(key) or 0.0)
+            new_val = float(snapshot.get(key) or 0.0)
+        except (TypeError, ValueError):
+            continue
+        merged_row[key] = max(prev_val, new_val)
+    merged[day_key] = merged_row
+    merged_row["date"] = day_key
+    # Backfill strategy when the newest snapshot for the day has none.
+    if not str(merged_row.get("strategy") or "").strip() and str(prev.get("strategy") or "").strip():
+        merged_row["strategy"] = prev.get("strategy")
+        merged_row["strategy_source"] = prev.get("strategy_source") or merged_row.get("strategy_source")
+    rows = sorted(merged.values(), key=lambda r: str(r.get("date") or ""))
+    if PORTFOLIO_DAILY_HISTORY_KEEP_DAYS and PORTFOLIO_DAILY_HISTORY_KEEP_DAYS > 0:
+        rows = rows[-PORTFOLIO_DAILY_HISTORY_KEEP_DAYS:]
+    tmp_path = history_path.with_name(history_path.name + ".tmp")
+    try:
+        with tmp_path.open("w", encoding="utf-8") as handle:
+            for row in rows:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        tmp_path.replace(history_path)
+    except OSError:
+        try:
+            if tmp_path.is_file():
+                tmp_path.unlink()
+        except OSError:
+            pass
+
+
 def _load_portfolio_history_records(report_sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     records = [dict(item) for item in report_sessions if isinstance(item, dict)]
     history_path = _REPORTS_DIR / "alpaca_orders_history.jsonl"
@@ -3115,11 +3214,76 @@ def _load_portfolio_history_records(report_sessions: list[dict[str, Any]]) -> li
 
 
 
+def _fetch_alpaca_daily_aggregates(days: int = 6) -> dict[str, dict[str, float]]:
+    """Aggregate executed BUY/SELL notionals per UTC day from Alpaca orders.
+
+    This is the durable backfill for Historical Trends: guardrails reset at
+    day boundary and report files only carry HOLD snapshots, so without this
+    previous days would always render as 0/FLAT.
+    """
+    aggregates: dict[str, dict[str, float]] = {}
+    try:
+        lookback = max(int(days), 1)
+    except (TypeError, ValueError):
+        lookback = 6
+    reference_day = datetime.now(timezone.utc).date()
+    min_day = reference_day - timedelta(days=lookback)
+    try:
+        payload = _alpaca_mcp_call("orders_list", {"status": "all", "limit": 500, "direction": "desc"})
+    except Exception:
+        return aggregates
+    for row in _records_from_payload(payload):
+        if not isinstance(row, dict):
+            continue
+        status = str(row.get("status") or row.get("order_status") or "").strip().lower()
+        if status and status not in {"filled", "partially_filled", "partially filled"}:
+            continue
+        row_date = _parse_timestamp_date(
+            row.get("filled_at")
+            or row.get("updated_at")
+            or row.get("created_at")
+            or row.get("submitted_at")
+            or row.get("timestamp")
+        )
+        if row_date is None or row_date < min_day or row_date > reference_day:
+            continue
+        side = str(row.get("side") or row.get("order_side") or row.get("action") or "").strip().lower()
+        if "buy" in side:
+            action = "buy"
+        elif "sell" in side:
+            action = "sell"
+        else:
+            continue
+        notional = _to_optional_float(
+            row.get("filled_notional")
+            or row.get("notional")
+            or row.get("amount")
+            or row.get("net_amount")
+            or row.get("gross_amount")
+        )
+        if notional is None:
+            qty = _to_optional_float(row.get("filled_qty") or row.get("qty") or row.get("quantity"))
+            price = _to_optional_float(
+                row.get("filled_avg_price") or row.get("avg_fill_price") or row.get("price")
+            )
+            if isinstance(qty, float) and isinstance(price, float):
+                notional = qty * price
+        if not isinstance(notional, float) or abs(notional) <= 0:
+            continue
+        key = row_date.isoformat()
+        bucket = aggregates.setdefault(key, {"buy": 0.0, "sell": 0.0, "trades": 0.0})
+        bucket[action] += abs(float(notional))
+        bucket["trades"] += 1.0
+    return aggregates
+
+
 def _build_portfolio_historical_trends(
     records: list[dict[str, Any]],
     *,
     today: Optional[date] = None,
     fallback_strategy: str = "",
+    daily_snapshots: Optional[list[dict[str, Any]]] = None,
+    alpaca_daily: Optional[dict[str, dict[str, float]]] = None,
 ) -> list[dict[str, Any]]:
     """Build the stable five-day portfolio history contract for the UI.
 
@@ -3127,6 +3291,12 @@ def _build_portfolio_historical_trends(
     calendar days. Trades are counted from report metadata and the persisted
     Alpaca order history, while the strategy is the newest strategy observed
     for that day (carried forward when a day has no report session).
+
+    ``daily_snapshots`` are the durable per-day rows persisted by
+    ``_upsert_portfolio_daily_snapshot`` (reports/portfolio_daily_history.jsonl)
+    and ``alpaca_daily`` is a live backfill aggregated from Alpaca orders.
+    Both fill buckets that would otherwise stay at 0/FLAT after guardrails
+    reset or when the day only produced HOLD snapshots.
     """
     reference_day = today or datetime.now(timezone.utc).date()
     day_keys = [
@@ -3141,9 +3311,62 @@ def _build_portfolio_historical_trends(
             "trades": 0,
             "strategy": "",
             "strategy_updated_at": float("-inf"),
+            "source": "reports",
         }
         for key in day_keys
     }
+
+    # 1) Durable per-day snapshots survive guardrail resets and cleanups of
+    # raw investment_analysis_cycle_*.json files.
+    for snapshot in daily_snapshots or []:
+        if not isinstance(snapshot, dict):
+            continue
+        day_key = str(snapshot.get("date") or "").strip()
+        if day_key not in buckets:
+            continue
+        bucket = buckets[day_key]
+        try:
+            snap_buy = float(snapshot.get("buy_notional") or 0.0)
+            snap_sell = float(snapshot.get("sell_notional") or 0.0)
+            snap_trades = int(float(snapshot.get("trades") or 0.0))
+        except (TypeError, ValueError):
+            continue
+        if snap_buy > bucket["buy"]:
+            bucket["buy"] = snap_buy
+        if snap_sell > bucket["sell"]:
+            bucket["sell"] = snap_sell
+        if snap_trades > bucket["trades"]:
+            bucket["trades"] = snap_trades
+        snap_strategy = str(snapshot.get("strategy") or "").strip()
+        if snap_strategy and not bucket["strategy"]:
+            bucket["strategy"] = _strategy_filename_only(snap_strategy)
+            bucket["strategy_updated_at"] = float("inf")
+            bucket["strategy_source"] = str(snapshot.get("strategy_source") or "daily_snapshot")
+            if bucket.get("source") in (None, "", "reports"):
+                bucket["source"] = str(snapshot.get("source") or "daily_snapshot")
+        if snap_trades > 0 and bucket.get("source") == "reports":
+            bucket["source"] = str(snapshot.get("source") or "daily_snapshot")
+
+    # 2) Live backfill from Alpaca orders fills days missing from the file
+    # (e.g. fresh deploy before the first snapshot was persisted).
+    for day_key, agg in (alpaca_daily or {}).items():
+        if day_key not in buckets or not isinstance(agg, dict):
+            continue
+        bucket = buckets[day_key]
+        try:
+            agg_buy = float(agg.get("buy") or 0.0)
+            agg_sell = float(agg.get("sell") or 0.0)
+            agg_trades = int(float(agg.get("trades") or 0.0))
+        except (TypeError, ValueError):
+            continue
+        if agg_buy > bucket["buy"]:
+            bucket["buy"] = agg_buy
+        if agg_sell > bucket["sell"]:
+            bucket["sell"] = agg_sell
+        if agg_trades > bucket["trades"]:
+            bucket["trades"] = agg_trades
+        if agg_trades > 0 and bucket.get("source") == "reports":
+            bucket["source"] = "alpaca_orders"
 
     for record in records:
         if not isinstance(record, dict):
@@ -3179,13 +3402,16 @@ def _build_portfolio_historical_trends(
         bucket = buckets[day_key]
         if bucket["strategy"]:
             carried_strategy = bucket["strategy"]
-            carried_strategy_source = "report"
+            # A snapshot persisted with an explicit strategy is as good as a report.
+            carried_strategy_source = "report" if bucket["strategy_updated_at"] != float("-inf") else bucket.get("source") or "report"
         else:
             bucket["strategy"] = carried_strategy
-        bucket["strategy_source"] = (
-            "report" if bucket["strategy_updated_at"] != float("-inf")
-            else ("carried_forward" if carried_strategy_source == "report" else carried_strategy_source)
-        )
+        if bucket["strategy_updated_at"] != float("-inf"):
+            bucket["strategy_source"] = "report" if bucket["strategy_updated_at"] != float("inf") else (bucket.get("source") if bucket.get("source") not in (None, "", "reports") else "report")
+        else:
+            bucket["strategy_source"] = (
+                "carried_forward" if carried_strategy_source == "report" else carried_strategy_source
+            )
 
     rows: list[dict[str, Any]] = []
     for index, day_key in enumerate(day_keys):
@@ -3216,7 +3442,8 @@ def _build_portfolio_historical_trends(
                 "strategy": bucket["strategy"],
                 "strategy_source": bucket["strategy_source"],
                 "trades": int(bucket["trades"]),
-                "has_activity": bool(bucket["trades"]),
+                "has_activity": bool(bucket["trades"] or bucket["buy"] > 0 or bucket["sell"] > 0),
+                "source": bucket.get("source") or "reports",
             }
         )
     return rows
@@ -4598,9 +4825,48 @@ async def get_trading_portfolio() -> dict[str, Any]:
         session_history = [current_session, *recent_sessions]
         history_records = _load_portfolio_history_records(recent_sessions)
         fallback_strategy = selected_strategy if strategy_enabled else "default (Prompt only)"
+        # Persist today's executed notionals NOW so tomorrow this day is still
+        # visible after guardrails reset at the day boundary. Max() merge in
+        # _upsert keeps the day's peak even when later polls see 0.
+        utc_today_key = datetime.now(timezone.utc).date().isoformat()
+        try:
+            trades_today = 0
+            for sess in recent_sessions:
+                if not isinstance(sess, dict):
+                    continue
+                if str(sess.get("date") or "") != utc_today_key:
+                    continue
+                if _history_trade_notional(sess) is not None:
+                    trades_today += 1
+            try:
+                orders_today_val = int(float(guardrails.get("orders_today") or 0.0) or 0.0)
+            except (TypeError, ValueError):
+                orders_today_val = 0
+            _upsert_portfolio_daily_snapshot(
+                {
+                    "date": utc_today_key,
+                    "buy_notional": float(buy_notional_today or 0.0),
+                    "sell_notional": float(sell_notional_today or 0.0),
+                    "trades": trades_today + orders_today_val,
+                    "orders_today": guardrails.get("orders_today"),
+                    "strategy": fallback_strategy,
+                    "strategy_source": "configured" if fallback_strategy else "none",
+                    "source": buy_notional_source or sell_notional_source or "guardrails",
+                    "updated_at": int(time.time()),
+                }
+            )
+        except Exception:
+            pass
+        daily_snapshots = _read_portfolio_daily_history()
+        try:
+            alpaca_daily = _fetch_alpaca_daily_aggregates(days=PORTFOLIO_HISTORY_DAYS + 1)
+        except Exception:
+            alpaca_daily = {}
         historical_trends = _build_portfolio_historical_trends(
             history_records,
             fallback_strategy=fallback_strategy,
+            daily_snapshots=daily_snapshots,
+            alpaca_daily=alpaca_daily,
         )
 
         return {
