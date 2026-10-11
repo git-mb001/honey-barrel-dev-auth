@@ -178,7 +178,7 @@
     }
     .monitor-grid {
       display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-columns: repeat(8, minmax(0, 1fr));
       gap: 6px;
     }
     .monitor-card {
@@ -398,14 +398,14 @@
         <span id="docker-monitor-title">Docker containers</span>
         <div class="monitor-meta">
           <span id="docker-socket" class="hint">main stack status: checking...</span>
-          <span id="docker-summary" class="pill">- / 7 online</span>
+          <span id="docker-summary" class="pill">- / 8 online</span>
         </div>
       </div>
       <div class="monitor-grid" role="list" aria-live="polite">
         <article class="monitor-card is-bad" data-container="investment-analyst-api" role="listitem" aria-label="investment-analyst-api: checking status">
           <div class="monitor-card-head">
             <span class="monitor-led bad" aria-hidden="true"></span>
-            <h3 title="investment-analyst-api">investment-analyst-api</h3>
+            <h3 title="investment-analyst-api">analyst-api</h3>
           </div>
           <span class="monitor-state">checking...</span>
         </article>
@@ -419,14 +419,14 @@
         <article class="monitor-card is-bad" data-container="workspace-mcp" role="listitem" aria-label="workspace-mcp: checking status">
           <div class="monitor-card-head">
             <span class="monitor-led bad" aria-hidden="true"></span>
-            <h3 title="workspace-mcp">workspace-mcp</h3>
+            <h3 title="workspace-mcp">ws-mcp</h3>
           </div>
           <span class="monitor-state">checking...</span>
         </article>
         <article class="monitor-card is-bad" data-container="mcp-toolbox" role="listitem" aria-label="mcp-toolbox: checking status">
           <div class="monitor-card-head">
             <span class="monitor-led bad" aria-hidden="true"></span>
-            <h3 title="mcp-toolbox">mcp-toolbox</h3>
+            <h3 title="mcp-toolbox">toolbox</h3>
           </div>
           <span class="monitor-state">checking...</span>
         </article>
@@ -440,7 +440,7 @@
         <article class="monitor-card is-bad" data-container="stdio-terminal" role="listitem" aria-label="stdio-terminal: checking status">
           <div class="monitor-card-head">
             <span class="monitor-led bad" aria-hidden="true"></span>
-            <h3 title="stdio-terminal">stdio-terminal</h3>
+            <h3 title="stdio-terminal">stdio-term</h3>
           </div>
           <span class="monitor-state">checking...</span>
         </article>
@@ -448,6 +448,13 @@
           <div class="monitor-card-head">
             <span class="monitor-led bad" aria-hidden="true"></span>
             <h3 title="workspace">workspace</h3>
+          </div>
+          <span class="monitor-state">checking...</span>
+        </article>
+        <article class="monitor-card is-bad" data-container="market-data" role="listitem" aria-label="market-data: checking status">
+          <div class="monitor-card-head">
+            <span class="monitor-led bad" aria-hidden="true"></span>
+            <h3 title="market-data">market-data</h3>
           </div>
           <span class="monitor-state">checking...</span>
         </article>

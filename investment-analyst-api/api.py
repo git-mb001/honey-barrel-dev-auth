@@ -88,6 +88,7 @@ _CORE_STACK_CONTAINERS = [
     "hermes",
     "stdio-terminal",
     "workspace",
+    "market-data",
 ]
 _MONITORING_STACK_CONTAINERS = [
     "prometheus",

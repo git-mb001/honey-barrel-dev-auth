@@ -91,6 +91,21 @@
       transform-origin: center;
       filter: drop-shadow(0 0 6px rgba(255, 176, 0, 0.25));
     }
+    /* WATCHLIST [01] sortable column headers */
+    .sortable-th {
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      white-space: nowrap;
+    }
+    .sortable-th:hover { color: #75e8ff; }
+    .sortable-th .sort-ind {
+      color: #3a4b57;
+      font-size: 9px;
+      margin-left: 3px;
+    }
+    .sortable-th.is-sorted { color: #ffb000; }
+    .sortable-th.is-sorted .sort-ind { color: #ffb000; }
     .cash-hero {
       display: inline-flex;
       flex-direction: column;
@@ -873,10 +888,10 @@
               <th class="w-10 text-center">
                 <input type="checkbox" id="watchlist-check-all" data-testid="watchlist-check-all" aria-label="select all watchlist" />
               </th>
-              <th class="w-20">TICKER</th>
-              <th class="w-16">ACTION</th>
-              <th class="w-20 text-right">CONF</th>
-              <th class="w-24 text-right">PRICE</th>
+              <th class="w-20 sortable-th" data-sort-key="ticker" title="Sort by TICKER (A-Z / Z-A)">TICKER<span class="sort-ind"></span></th>
+              <th class="w-16 sortable-th" data-sort-key="action" title="Sort by ACTION (BUY / SELL / HOLD)">ACTION<span class="sort-ind"></span></th>
+              <th class="w-20 text-right sortable-th" data-sort-key="conf" title="Sort by CONF (asc / desc)">CONF<span class="sort-ind"></span></th>
+              <th class="w-24 text-right sortable-th" data-sort-key="price" title="Sort by PRICE (asc / desc)">PRICE<span class="sort-ind"></span></th>
               <th></th>
             </tr>
           </thead>
@@ -1060,6 +1075,7 @@
     const state = {
       selected: null,
       watchlist: [],
+      watchlistSort: { key: null, dir: 'asc' },  // WATCHLIST [01] column sort: key in {ticker,action,conf,price}
       checkedWatchlist: new Set(),
       analyses: {},        // ticker -> {action, confidence, price}
       horizon: 'short',   // default 'short' = Price Series (90D · 1D ML); server-side value wins on boot
@@ -2023,6 +2039,15 @@
         console.log('[analyzeAll] previous cycle still in flight — skipping');
         return;
       }
+      // Auto cycles (boot / auto-refresh / horizon change) stay idle until the
+      // user picks a ticker for examination. A full 30-ticker sweep fired with
+      // nothing selected used to overrun the 120s fetch timeout and surface as
+      // "AbortError: signal is aborted without reason". Manual ANALYZE-ALL
+      // (opts.manual) always runs regardless.
+      if (!opts.manual && !state.selected) {
+        console.log('[analyzeAll] no ticker selected — idling until you pick one and click ANALYZE');
+        return;
+      }
       const retrain = opts.retrain === true;
       state.analyzing = true;
       const banner = document.getElementById('training-banner');
@@ -2173,12 +2198,70 @@
       }
     }
 
+    function watchlistSortValue(s, key) {
+      const a = state.analyses[s.ticker] || {};
+      const lt = getBatchForecast(s.ticker);
+      const action = (lt && !lt.error ? (forecastAction(lt) || '—') : (a.action || '—')).toUpperCase();
+      if (key === 'ticker') return String(s.ticker || '').toUpperCase();
+      if (key === 'action') {
+        const rank = { BUY: 0, SELL: 1, HOLD: 2 };
+        return rank[action] != null ? rank[action] : 3;
+      }
+      if (key === 'conf') {
+        const c = (lt && lt.confidence != null) ? lt.confidence : a.confidence;
+        return c != null ? Number(c) : -Infinity;
+      }
+      if (key === 'price') {
+        if (a.price != null) return Number(a.price);
+        if (lt && lt.last_close != null) return Number(lt.last_close);
+        return -Infinity;
+      }
+      return 0;
+    }
+
+    function sortedWatchlist() {
+      const { key, dir } = state.watchlistSort;
+      const rows = state.watchlist.slice();
+      if (!key) return rows;
+      const sign = dir === 'desc' ? -1 : 1;
+      rows.sort((x, y) => {
+        const vx = watchlistSortValue(x, key);
+        const vy = watchlistSortValue(y, key);
+        if (typeof vx === 'string' || typeof vy === 'string') {
+          return sign * String(vx).localeCompare(String(vy));
+        }
+        return sign * (vx - vy);
+      });
+      return rows;
+    }
+
+    function updateWatchlistSortIndicators() {
+      const { key, dir } = state.watchlistSort;
+      document.querySelectorAll('#watchlist-table thead th[data-sort-key]').forEach((th) => {
+        const k = th.getAttribute('data-sort-key');
+        const ind = th.querySelector('.sort-ind');
+        const active = k === key;
+        if (ind) ind.textContent = active ? (dir === 'asc' ? '▲' : '▼') : '';
+        th.classList.toggle('is-sorted', active);
+        if (active) th.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+        else th.removeAttribute('aria-sort');
+      });
+    }
+
+    function toggleWatchlistSort(key) {
+      const cur = state.watchlistSort;
+      if (cur.key === key) cur.dir = cur.dir === 'asc' ? 'desc' : 'asc';
+      else { cur.key = key; cur.dir = 'asc'; }
+      renderWatchlist();
+    }
+
     function renderWatchlist() {
       const tbody = document.getElementById('watchlist-tbody');
       const selectedCountEl = document.getElementById('watchlist-selected-count');
       const delBtn = document.getElementById('watchlist-del-btn');
       const checkAllEl = document.getElementById('watchlist-check-all');
       const analyzeSelectedBtn = document.getElementById('analyze-selected-btn');
+      updateWatchlistSortIndicators();
       if (!state.watchlist.length) {
         tbody.innerHTML = `<tr><td colspan="6" class="muted p-4 text-center">watchlist is empty — add a ticker above</td></tr>`;
         if (selectedCountEl) selectedCountEl.textContent = '0';
@@ -2191,7 +2274,7 @@
         }
         return;
       }
-      tbody.innerHTML = state.watchlist.map(s => {
+      tbody.innerHTML = sortedWatchlist().map(s => {
         const a = state.analyses[s.ticker] || {};
         const hasError = !!a.error;
         const lt = getBatchForecast(s.ticker);
@@ -2242,6 +2325,18 @@
         tr.addEventListener('click', () => selectTicker(tr.dataset.ticker));
       });
     }
+
+    (function initWatchlistSort() {
+      // Delegation on the (always present) table so listeners attach exactly once.
+      const table = document.getElementById('watchlist-table');
+      if (!table) return;
+      table.addEventListener('click', (ev) => {
+        const th = ev.target && ev.target.closest ? ev.target.closest('th[data-sort-key]') : null;
+        if (!th || !table.contains(th)) return;
+        toggleWatchlistSort(th.getAttribute('data-sort-key'));
+      });
+      updateWatchlistSortIndicators();
+    })();
 
     function clearSelectedTickerPanel() {
       state.selected = null;
@@ -2355,7 +2450,7 @@
         return;
       }
       state.lastManualAnalyzeAt = now;
-      await analyzeAll({ retrain: true });
+      await analyzeAll({ retrain: true, manual: true });
     });
 
     document.getElementById('analyze-selected-btn').addEventListener('click', async () => {
