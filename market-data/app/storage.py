@@ -16,6 +16,8 @@ def _atomic_bytes(path: Path, content: bytes):
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
+        # mkstemp creates 0600; relax to 0644 so host users (e.g. git) can read.
+        os.chmod(temp_name, 0o644)
         os.replace(temp_name, path)
     finally:
         if os.path.exists(temp_name):

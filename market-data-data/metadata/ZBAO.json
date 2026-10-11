@@ -1,0 +1,13 @@
+{
+  "symbol": "ZBAO",
+  "provider": "alpha_vantage",
+  "price_rows": 2,
+  "first_date": "2026-10-08",
+  "last_date": "2026-10-09",
+  "updated_at_utc": "2026-10-11T08:20:05.670446+00:00",
+  "history_years": 1,
+  "formats": [
+    "csv",
+    "parquet"
+  ]
+}

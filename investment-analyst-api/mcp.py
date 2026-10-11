@@ -139,6 +139,22 @@ def list_tools() -> list[dict[str, Any]]:
             "inputSchema": {"type": "object", "properties": {}, "required": []},
         },
         {
+            "name": "forecast_longterm",
+            "description": (
+                "Long-term trend forecast (30/90/180/365d) from the market-data "
+                "CSV cache with ensemble trend + target bands. Single ticker or "
+                "whole watchlist."
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ticker": {"type": "string", "description": "Omit for whole watchlist"},
+                    "horizon_days": {"type": "integer", "default": 90},
+                },
+                "required": [],
+            },
+        },
+        {
             "name": "watchlist_get",
             "description": "List all tickers currently in the watch list.",
             "inputSchema": {"type": "object", "properties": {}, "required": []},
@@ -303,6 +319,43 @@ async def _dispatch(
                 },
             }
         )
+
+    # --- long-term forecast (market-data CSV cache) --------------------------
+    if name == "forecast_longterm":
+        from forecast_longterm import (
+            SUPPORTED_HORIZONS, build_forecast, fetch_market_data_bundle, forecast_symbol,
+        )
+        horizon = args.get("horizon_days", 90)
+        try:
+            horizon = int(horizon)
+        except (TypeError, ValueError):
+            horizon = 90
+        if horizon not in SUPPORTED_HORIZONS:
+            horizon = 90
+        ticker = str(args.get("ticker") or "").strip().upper()
+        try:
+            if ticker:
+                payload = forecast_symbol(
+                    ticker, horizon,
+                    fallback_fetch=lambda s: data_fetcher.fetch_historical_data(s, use_cache=True),
+                )
+                return _text_envelope({"success": True, **payload})
+            bundle = fetch_market_data_bundle()
+            out: list[dict[str, Any]] = []
+            for t in watchlist_mgr.get_tickers():
+                sym = t.upper()
+                try:
+                    frame = bundle.get(sym)
+                    source = "market-data"
+                    if frame is None or frame.empty:
+                        frame = data_fetcher.fetch_historical_data(sym, use_cache=True)
+                        source = "yahoo_nasdaq_fallback"
+                    out.append(build_forecast(frame, sym, horizon, source))
+                except Exception as exc:  # noqa: BLE001
+                    out.append({"symbol": sym, "error": str(exc)})
+            return _text_envelope({"success": True, "horizon_days": horizon, "forecasts": out, "count": len(out)})
+        except Exception as exc:  # noqa: BLE001
+            return _text_envelope({"success": False, "error": str(exc)})
 
     # --- watchlist -----------------------------------------------------------
     if name == "watchlist_get":

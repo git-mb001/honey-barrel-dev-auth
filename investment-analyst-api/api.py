@@ -5002,7 +5002,9 @@ async def fetch_series(
 ):
     """Return OHLCV time series for the dashboard chart."""
     try:
-        df = data_fetcher.fetch_historical_data(ticker, use_cache=True)
+        # min_points extends the lookback so long horizons (up to 365 trading
+        # days) get enough history even when LOOKBACK_DAYS is small.
+        df = data_fetcher.fetch_historical_data(ticker, use_cache=True, min_points=points)
         if df is None or df.empty:
             raise HTTPException(status_code=404, detail=f"No data for {ticker}")
 
@@ -5185,7 +5187,7 @@ async def clear_watchlist():
 
 
 @app.post("/api/analyze/stock")
-async def analyze_stock(request: StockAnalysisRequest):
+def analyze_stock(request: StockAnalysisRequest):
     """Comprehensive analysis of a single stock."""
     try:
         # Fetch data
@@ -5220,7 +5222,7 @@ async def analyze_stock(request: StockAnalysisRequest):
 
 
 @app.post("/api/analyze/watchlist")
-async def analyze_watchlist(
+def analyze_watchlist(
     force_retrain: bool = Query(
         False,
         description="If true, retrain each ticker's model before predicting (slower).",
@@ -5284,6 +5286,204 @@ async def analyze_watchlist(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+
+
+# ============================================================================
+# Long-Term Forecast Endpoints (market-data CSV cache)
+# ============================================================================
+
+
+def _forecast_fallback_fetch(symbol: str):
+    # Long-term forecasts (up to 365d) need enough history regardless of
+    # the global LOOKBACK_DAYS window used for ML features.
+    return data_fetcher.fetch_historical_data(symbol, use_cache=True, min_points=400)
+
+
+@app.get("/api/forecast/longterm")
+def forecast_longterm(
+    ticker: str = Query(..., description="Ticker symbol, e.g. AAPL"),
+    horizon_days: int = Query(90, description="One of 30, 90, 180, 365"),
+    refresh: bool = Query(False, description="Bypass cache and recompute"),
+):
+    """Long-term trend forecast: market-data CSV cache first, Yahoo fallback."""
+    try:
+        from forecast_longterm import SUPPORTED_HORIZONS, forecast_symbol, load_cached_forecast
+        symbol = ticker.upper().strip()
+        if not symbol:
+            raise HTTPException(status_code=400, detail="ticker is required")
+        horizon = horizon_days if horizon_days in SUPPORTED_HORIZONS else 90
+        if not refresh:
+            cached = load_cached_forecast(symbol, horizon)
+            if cached:
+                return {"success": True, **cached}
+        payload = forecast_symbol(symbol, horizon, fallback_fetch=_forecast_fallback_fetch, refresh=refresh)
+        return {"success": True, **payload}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/forecast/longterm/batch")
+def forecast_longterm_batch(
+    horizon_days: int = Query(90, description="One of 30, 90, 180, 365"),
+    refresh: bool = Query(False, description="Bypass cache and recompute"),
+):
+    """Forecast every watchlist ticker from the market-data bundle (1 zip, not N calls)."""
+    try:
+        from forecast_longterm import (
+            SUPPORTED_HORIZONS, build_forecast, fetch_market_data_bundle,
+            load_cached_forecast, save_cached_forecast,
+        )
+        horizon = horizon_days if horizon_days in SUPPORTED_HORIZONS else 90
+        tickers = watchlist_mgr.get_tickers()
+        if not tickers:
+            return {"success": True, "horizon_days": horizon, "forecasts": [], "count": 0}
+        bundle: dict = {}
+        if not refresh:
+            bundle = {}
+        else:
+            bundle = fetch_market_data_bundle()
+        if not bundle:
+            # fetch once; fall back per-ticker only for missing symbols
+            bundle = fetch_market_data_bundle()
+        forecasts: list[dict] = []
+        for ticker in tickers:
+            symbol = ticker.upper()
+            try:
+                if not refresh:
+                    cached = load_cached_forecast(symbol, horizon)
+                    if cached:
+                        forecasts.append(cached)
+                        continue
+                frame = bundle.get(symbol)
+                source = "market-data"
+                if frame is None or frame.empty:
+                    frame = _forecast_fallback_fetch(symbol)
+                    source = "yahoo_nasdaq_fallback"
+                if frame is None or frame.empty:
+                    forecasts.append({"symbol": symbol, "error": "No historical data"})
+                    continue
+                payload = build_forecast(frame, symbol, horizon, source)
+                save_cached_forecast(payload)
+                forecasts.append(payload)
+            except Exception as exc:  # noqa: BLE001
+                forecasts.append({"symbol": symbol, "error": str(exc)})
+        ok = [f for f in forecasts if "error" not in f]
+        return {
+            "success": True, "horizon_days": horizon, "forecasts": forecasts,
+            "count": len(forecasts),
+            "summary": {
+                "bullish": len([f for f in ok if f.get("trend") == "BULLISH"]),
+                "bearish": len([f for f in ok if f.get("trend") == "BEARISH"]),
+                "neutral": len([f for f in ok if f.get("trend") == "NEUTRAL"]),
+                "errors": len(forecasts) - len(ok),
+            },
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.post("/api/forecast/longterm/refresh")
+def forecast_longterm_refresh(
+    horizon_days: int = Query(90, description="One of 30, 90, 180, 365"),
+):
+    """Recompute and cache forecasts for the whole watchlist."""
+    return forecast_longterm_batch(horizon_days=horizon_days, refresh=True)
+
+
+# ============================================================================
+# Global Horizon Switch (UI header + cron runner share one source of truth)
+# ============================================================================
+
+GLOBAL_HORIZON_FILE = Path(os.getenv("GLOBAL_HORIZON_FILE", "/data/cache/global_horizon.json"))
+GLOBAL_HORIZON_CHOICES = ("short", "30", "90", "180", "365")
+# Default horizon: Price Series (90D · 1D ML). Only used when nothing was
+# persisted yet — an already-changed value is never reset to it.
+GLOBAL_HORIZON_DEFAULT = "short"
+
+
+def _normalize_global_horizon(value: Any) -> str:
+    """Map arbitrary input (UI value, env string, int) to 'short'|'30'|...|'365'."""
+    raw = str(value).strip().lower().replace("long", "").strip(" d_-")
+    if raw in ("", "short", "1d", "ml"):
+        return "short"
+    try:
+        days = str(int(float(raw)))
+    except (TypeError, ValueError):
+        return GLOBAL_HORIZON_DEFAULT
+    return days if days in GLOBAL_HORIZON_CHOICES else GLOBAL_HORIZON_DEFAULT
+
+
+def _read_global_horizon() -> dict:
+    horizon = GLOBAL_HORIZON_DEFAULT
+    locked = False
+    updated_at = None
+    try:
+        if GLOBAL_HORIZON_FILE.exists():
+            data = json.loads(GLOBAL_HORIZON_FILE.read_text(encoding="utf-8"))
+            horizon = _normalize_global_horizon(data.get("horizon", GLOBAL_HORIZON_DEFAULT))
+            locked = bool(data.get("locked", False))
+            updated_at = data.get("updated_at")
+    except Exception:
+        pass
+    return {
+        "horizon": horizon,
+        "horizon_days": None if horizon == "short" else int(horizon),
+        "locked": locked,
+        "updated_at": updated_at,
+    }
+
+
+@app.get("/api/horizon")
+async def get_global_horizon() -> dict[str, Any]:
+    """Current global horizon (set by the UI header slider; read by the cron runner)."""
+    return {"success": True, **_read_global_horizon()}
+
+
+class HorizonRequest(BaseModel):
+    horizon: Optional[str] = None
+    locked: Optional[bool] = None
+
+
+@app.post("/api/horizon")
+async def set_global_horizon(request: HorizonRequest) -> dict[str, Any]:
+    """Set the global horizon; the whole compute cycle (forecasts + runner) follows it.
+
+    When the stored state is locked, the horizon value cannot change unless the
+    request explicitly unlocks it (`locked: false`), so a lock survives restarts
+    and cannot be bypassed by stale clients pushing a different value.
+    """
+    current = _read_global_horizon()
+    if current["locked"] and request.horizon is not None:
+        # Locked: the value is frozen. Even a request that also asks to unlock
+        # cannot change it in the same call (unlock first, then change).
+        if _normalize_global_horizon(request.horizon) != current["horizon"]:
+            raise HTTPException(status_code=409, detail="HORIZON is locked")
+    horizon = (
+        current["horizon"] if request.horizon is None else _normalize_global_horizon(request.horizon)
+    )
+    locked = current["locked"] if request.locked is None else bool(request.locked)
+    try:
+        GLOBAL_HORIZON_FILE.parent.mkdir(parents=True, exist_ok=True)
+        GLOBAL_HORIZON_FILE.write_text(
+            json.dumps(
+                {
+                    "horizon": horizon,
+                    "locked": locked,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    return {"success": True, **_read_global_horizon()}
 
 
 # ============================================================================

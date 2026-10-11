@@ -1,0 +1,26 @@
+{
+  "symbol": "MRVL",
+  "horizon_days": 365,
+  "last_close": 275.28,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BULLISH",
+  "trend_score": 1.175,
+  "target_mid": 303.78,
+  "target_low": 0.01,
+  "target_high": 641.97,
+  "expected_return_pct": 10.35,
+  "confidence": 0.124,
+  "indicators": {
+    "sma50": 236.49,
+    "sma200": 237.86,
+    "rsi14": 62.5,
+    "daily_volatility": 0.0643,
+    "trend_r2": 0.003
+  },
+  "data_points": 100,
+  "data_source": "market-data",
+  "history_warning": "Only 100 daily bars for a 365d horizon — wide bands = uncertainty.",
+  "generated_at": "2026-10-11T05:41:45.649617+00:00",
+  "cache_hit": false
+}

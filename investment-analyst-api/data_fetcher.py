@@ -422,17 +422,18 @@ class DataFetcher:
             LOGGER.debug("Beta enrichment failed for %s: %s", ticker, exc)
 
 
-    def _download_yahoo_history(self, ticker: str, start_date: datetime, end_date: datetime) -> pd.DataFrame:
+    def _download_yahoo_history(self, ticker: str, start_date: datetime, end_date: datetime, lookback_days: int | None = None) -> pd.DataFrame:
         """Download history with a timeout and a fallback strategy."""
         stock = yf.Ticker(ticker)
         history = None
+        period_days = max(int(lookback_days or self.lookback_days), 1)
 
         attempts: list[tuple[str, dict[str, Any]]] = [
             (
                 "download",
                 {
                     "tickers": ticker,
-                    "period": f"{max(self.lookback_days, 1)}d",
+                    "period": f"{period_days}d",
                     "interval": "1d",
                     "auto_adjust": False,
                     "actions": True,
@@ -481,16 +482,28 @@ class DataFetcher:
 
         return history if history is not None else pd.DataFrame()
 
-    def fetch_historical_data(self, ticker: str, use_cache: bool = True) -> Optional[pd.DataFrame]:
-        """Fetch historical price and volume data."""
+    def fetch_historical_data(self, ticker: str, use_cache: bool = True, min_points: int = 0) -> Optional[pd.DataFrame]:
+        """Fetch historical price and volume data.
+
+        min_points: when > 0, extend the lookback window (and treat a cached
+        frame that is too short as invalid) so the result covers at least that
+        many trading days — used by the dashboard chart for long horizons.
+        """
+        lookback_days = self.lookback_days
+        if min_points:
+            # Trading days → calendar days (~1.45x) plus slack for holidays.
+            lookback_days = max(lookback_days, int(min_points * 1.6) + 10)
+
         if use_cache and self._is_cache_valid(ticker):
             try:
-                return self._load_from_cache(ticker)
+                cached = self._load_from_cache(ticker)
+                if cached is not None and (not min_points or len(cached) >= min_points):
+                    return cached
             except Exception as exc:
                 LOGGER.warning("Cache load failed for %s: %s", ticker, exc)
 
         end_date = datetime.now()
-        start_date = end_date - timedelta(days=self.lookback_days)
+        start_date = end_date - timedelta(days=lookback_days)
 
         if self.demo_mode:
             data = self._generate_mock_data(ticker, start_date, end_date)
@@ -503,7 +516,7 @@ class DataFetcher:
             return data
 
         try:
-            data = self._download_yahoo_history(ticker, start_date, end_date)
+            data = self._download_yahoo_history(ticker, start_date, end_date, lookback_days=lookback_days)
 
             if data is None or data.empty:
                 try:

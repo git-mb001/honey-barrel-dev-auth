@@ -1,0 +1,13 @@
+{
+  "symbol": "AMD",
+  "provider": "alpha_vantage",
+  "price_rows": 100,
+  "first_date": "2026-05-19",
+  "last_date": "2026-10-09",
+  "updated_at_utc": "2026-10-11T05:21:15.955332+00:00",
+  "history_years": 1,
+  "formats": [
+    "csv",
+    "parquet"
+  ]
+}

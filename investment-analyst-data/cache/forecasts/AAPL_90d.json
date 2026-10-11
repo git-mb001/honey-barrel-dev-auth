@@ -1,0 +1,26 @@
+{
+  "symbol": "AAPL",
+  "horizon_days": 90,
+  "last_close": 336.64,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BULLISH",
+  "trend_score": 3.952,
+  "target_mid": 374.38,
+  "target_low": 317.54,
+  "target_high": 431.23,
+  "expected_return_pct": 11.21,
+  "confidence": 0.744,
+  "indicators": {
+    "sma50": 322.39,
+    "sma200": 315.84,
+    "rsi14": 47.3,
+    "daily_volatility": 0.0178,
+    "trend_r2": 0.472
+  },
+  "data_points": 100,
+  "data_source": "market-data",
+  "history_warning": null,
+  "generated_at": "2026-10-11T08:06:32.421346+00:00",
+  "cache_hit": false
+}

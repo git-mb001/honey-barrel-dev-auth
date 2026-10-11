@@ -2,7 +2,16 @@ import os
 from pathlib import Path
 
 def csv_env(name: str, default: str = "") -> list[str]:
-    return [item.strip().upper() for item in os.getenv(name, default).split(",") if item.strip()]
+    # Accept both "A,B,C" and "A B C" separators; dedupe, preserve order.
+    raw = os.getenv(name, default)
+    parts = [item.strip().upper() for chunk in raw.split(",") for item in chunk.split()]
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in parts:
+        if item and item not in seen:
+            seen.add(item)
+            out.append(item)
+    return out
 
 API_KEY = os.getenv("ALPHA_VANTAGE_API_KEY", "").strip()
 TICKERS = csv_env("MARKET_DATA_TICKERS", "AAPL,MSFT,NVDA")

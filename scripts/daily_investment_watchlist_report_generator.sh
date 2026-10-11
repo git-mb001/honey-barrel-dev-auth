@@ -78,10 +78,72 @@ for _env_key in \
   MAX_NOTIONAL_PER_SYMBOL_USD \
   ALPACA_MIN_ORDER_NOTIONAL_USD \
   MIN_TRADE_QTY \
-  QTY_STEP; do
+  QTY_STEP \
+  HORIZON_DAYS \
+  ANALYST_API_BASE_URL; do
   load_env_default "$_env_key"
 done
 unset _env_key
+
+# Global forecast horizon: the UI header slider persists it via POST /api/horizon;
+# this runner reads it back so the whole strategy cycle runs on the chosen horizon.
+# HORIZON_DAYS (env/.env) acts as an optional static override; empty = follow the API.
+ANALYST_API_BASE_URL="${ANALYST_API_BASE_URL:-http://127.0.0.1:18001}"
+HORIZON_DAYS="${HORIZON_DAYS:-}"
+
+resolve_global_horizon() {
+  # Print the active horizon token: "short" | "30" | "90" | "180" | "365".
+  local resp horizon
+  if [[ -n "$HORIZON_DAYS" ]]; then
+    horizon="$HORIZON_DAYS"
+  else
+    resp="$(curl -fsS --max-time 5 "${ANALYST_API_BASE_URL}/api/horizon" 2>/dev/null || true)"
+    horizon="$(printf '%s' "$resp" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print(d.get("horizon") or "90")
+except Exception:
+    print("90")
+' 2>/dev/null || echo 90)"
+  fi
+  case "$horizon" in
+    short|30|90|180|365) printf '%s' "$horizon" ;;
+    *)
+      if [[ "$horizon" =~ ^(1d|ml|SHORT)$ ]]; then printf 'short'
+      elif [[ "$horizon" =~ ^[0-9]+$ ]]; then printf '90'
+      else printf '90'; fi
+      ;;
+  esac
+}
+
+prefetch_horizon_forecasts() {
+  # Warm the long-term forecast cache for the whole watchlist at the given
+  # horizon BEFORE the strategy cycle, so hermes trades on fresh forecasts.
+  # Best-effort: never fails the run.
+  local horizon="$1" resp
+  [[ "$horizon" =~ ^[0-9]+$ ]] || return 0
+  resp="$(curl -fsS --max-time 120 -X POST "${ANALYST_API_BASE_URL}/api/forecast/longterm/refresh?horizon_days=${horizon}" 2>/dev/null || true)"
+  printf '%s' "$resp" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print("horizon_prefetch ok count=%s horizon_days=%s" % (d.get("count"), d.get("horizon_days")))
+except Exception:
+    print("horizon_prefetch empty-response")
+' 2>/dev/null || echo "horizon_prefetch failed"
+}
+
+horizon_prompt_section() {
+  # Append an ACTIVE HORIZON block to the hermes prompt so the strategy cycle
+  # decides on the globally selected horizon (forecast first, then trade).
+  local horizon="$1"
+  if [[ "$horizon" =~ ^[0-9]+$ ]]; then
+    printf '\n\n=== ACTIVE HORIZON (global) ===\nGlobal forecast horizon: %s days. The analyst API pre-computed long-term forecasts for the whole watchlist at this horizon (cache: /api/forecast/longterm). For every ticker in the watchlist: 1) Call forecast_longterm MCP tool with horizon_days=%s (or read the cached forecast) BEFORE trading. 2) Treat that %s-day trend (BULLISH/BEARISH/SIDEWAYS), target_mid/target_low/target_high and confidence as the primary signal horizon for the BUY/SELL/HOLD decision; the 1D ML prediction is secondary. 3) Include horizon_days=%s and the forecast trend/target in your sizing_rationale and final JSON output.' "$horizon" "$horizon" "$horizon" "$horizon"
+  else
+    printf '\n\n=== ACTIVE HORIZON (global) ===\nGlobal forecast horizon: SHORT (1D ML). Use the standard short-term ML prediction as the primary signal; no long-term forecast step is required.'
+  fi
+}
 
 REPORTS_DIR="$ROOT/reports"                                                 # Absolute path to the reports directory.
 STATE_DIR="$REPORTS_DIR/.cron_state"                                        # Absolute path to the state directory.
@@ -2786,6 +2848,19 @@ effective_mcp_servers="$(build_effective_mcp_servers)"
   # v2.6.0: run configuration context — post-mortem of any run log starts here.
   echo "run_config run_timeout_seconds=${RUN_TIMEOUT_SECONDS} max_parallel=${MAX_PARAREL_CRONTASKS_RUN} direct_fallback=${DIRECT_ALPACA_FALLBACK_ON_SKILL_FAILURE} direct_only=${DIRECT_ALPACA_ONLY_MODE}"
 } >> "$run_log"
+
+# Global horizon (UI header slider -> /api/horizon): forecast the whole watchlist
+# at the chosen horizon BEFORE the strategy cycle, then steer the hermes prompt.
+active_horizon="$(resolve_global_horizon)"
+[[ -n "$active_horizon" ]] || active_horizon="90"
+horizon_section="$(horizon_prompt_section "$active_horizon")"
+horizon_source="api"; [[ -n "$HORIZON_DAYS" ]] && horizon_source="env-override"
+printf '[%s] active_horizon=%s source=%s\n' "$(date -Iseconds)" "$active_horizon" "$horizon_source" >> "$run_log"
+if [[ "$active_horizon" =~ ^[0-9]+$ ]]; then
+  prefetch_horizon_forecasts "$active_horizon" >> "$run_log" 2>&1 || \
+    echo "[$(date -Iseconds)] warning: horizon prefetch failed horizon_days=${active_horizon} (cycle continues)" >> "$run_log"
+fi
+
 # v2.6.0: MCP process health snapshot (containers + latency as hermes sees them).
 append_mcp_preflight_snapshot "start" || true
 
@@ -2837,7 +2912,7 @@ while true; do
     command_exit_code=$?
     echo "[$(date -Iseconds)] direct_only_mode=true direct_fallback_exit_code=$command_exit_code" >> "$run_log"
   else
-    final_prompt="$PROMPT"
+    final_prompt="$PROMPT$horizon_section"
     if [[ "$FINANCIAL_STRATEGY_ENABLED" == "true" ]] && [[ -n "$FINANCIAL_STRATEGY_FILE" ]]; then
       strategy_path=""; strategy_content=""; strategy_source=""
       IFS=',' read -r -a strategy_files <<< "$FINANCIAL_STRATEGY_FILE"
@@ -2860,7 +2935,7 @@ $strategy_content"
         fi
       done
       if [[ -n "$strategy_sections" ]]; then
-        final_prompt="$PROMPT$strategy_sections"
+        final_prompt="$PROMPT$horizon_section$strategy_sections"
       else
         echo "[$(date -Iseconds)] warning: financial strategy enabled but no strategy content was appended" >> "$run_log"
       fi

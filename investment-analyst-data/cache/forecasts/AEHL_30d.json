@@ -1,0 +1,26 @@
+{
+  "symbol": "AEHL",
+  "horizon_days": 30,
+  "last_close": 9.87,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BEARISH",
+  "trend_score": -27.108,
+  "target_mid": 7.09,
+  "target_low": 0.01,
+  "target_high": 16.62,
+  "expected_return_pct": -28.2,
+  "confidence": 0.746,
+  "indicators": {
+    "sma50": 7.36,
+    "sma200": 35.76,
+    "rsi14": 63.8,
+    "daily_volatility": 0.1764,
+    "trend_r2": 0.846
+  },
+  "data_points": 446,
+  "data_source": "yahoo_nasdaq_fallback",
+  "history_warning": null,
+  "generated_at": "2026-10-11T05:36:57.382476+00:00",
+  "cache_hit": false
+}

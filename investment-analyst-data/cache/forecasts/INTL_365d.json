@@ -1,0 +1,26 @@
+{
+  "symbol": "INTL",
+  "horizon_days": 365,
+  "last_close": 147.0,
+  "last_date": "2026-10-11",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BEARISH",
+  "trend_score": -0.997,
+  "target_mid": 147.06,
+  "target_low": 92.83,
+  "target_high": 201.29,
+  "expected_return_pct": 0.04,
+  "confidence": 0.573,
+  "indicators": {
+    "sma50": 151.5,
+    "sma200": 151.5,
+    "rsi14": 40.0,
+    "daily_volatility": 0.0193,
+    "trend_r2": 0.0
+  },
+  "data_points": 651,
+  "data_source": "yahoo_nasdaq_fallback",
+  "history_warning": null,
+  "generated_at": "2026-10-11T05:04:47.853283+00:00",
+  "cache_hit": false
+}

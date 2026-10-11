@@ -1,0 +1,17 @@
+{
+  "symbol": "AAL",
+  "status": "ok",
+  "provider": "alpha_vantage",
+  "started_at_utc": "2026-10-11T08:19:41.409884+00:00",
+  "price_rows": 250,
+  "first_date": "2025-10-13",
+  "last_date": "2026-10-09",
+  "updated_at_utc": "2026-10-11T08:19:53.542715+00:00",
+  "history_years": 1,
+  "formats": [
+    "csv",
+    "parquet"
+  ],
+  "fundamentals_warning": "alpha_vantage failed, used yahoo_finance: TIME_SERIES_DAILY for AAL: We have detected your API key as IN2I2S943M9O2FAR and our standard API rate limit is 25 requests per day. Please subscribe to any of the premium plans at https://www.alphavantage.co/premium/ to instantly remove all daily rate limits.",
+  "fundamentals": "skipped (premium endpoint on free key)"
+}

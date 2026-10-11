@@ -86,6 +86,56 @@ def prices_csv(symbol: str, x_api_key: str | None = Header(default=None)):
     return Response(content=csv, media_type="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{symbol.upper()}-daily.csv"'})
 
+@app.get("/v1/bundle/manifest")
+def bundle_manifest(x_api_key: str | None = Header(default=None)):
+    """List every cached daily.csv so forecast jobs can plan downloads."""
+    require_token(x_api_key)
+    items = []
+    prices_root = STORAGE / "prices"
+    if prices_root.is_dir():
+        for csv_path in sorted(prices_root.glob("*/daily.csv")):
+            symbol = csv_path.parent.name.upper()
+            meta = read_json(STORAGE / "metadata" / f"{symbol}.json", {})
+            try:
+                size = csv_path.stat().st_size
+                mtime = csv_path.stat().st_mtime
+            except OSError:
+                size, mtime = 0, 0.0
+            items.append({
+                "symbol": symbol,
+                "csv": f"/v1/prices/{symbol}/csv",
+                "rows": meta.get("price_rows"),
+                "first_date": meta.get("first_date"),
+                "last_date": meta.get("last_date"),
+                "bytes": size,
+                "mtime": mtime,
+            })
+    return {"count": len(items), "items": items}
+
+
+@app.get("/v1/bundle/csv")
+def bundle_csv(x_api_key: str | None = Header(default=None)):
+    """Download all cached daily.csv files as one zip (long-term forecast input)."""
+    require_token(x_api_key)
+    import zipfile
+    buf = io.BytesIO()
+    names: list[str] = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        prices_root = STORAGE / "prices"
+        if prices_root.is_dir():
+            for csv_path in sorted(prices_root.glob("*/daily.csv")):
+                symbol = csv_path.parent.name.upper()
+                try:
+                    zf.write(csv_path, arcname=f"{symbol}-daily.csv")
+                    names.append(symbol)
+                except OSError:
+                    continue
+    if not names:
+        raise HTTPException(status_code=404, detail="No cached CSV files; run sync first")
+    buf.seek(0)
+    return Response(content=buf.read(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="market-data-daily-csv.zip"'})
+
 @app.get("/v1/prices/{symbol}/parquet")
 def prices_parquet(symbol: str, x_api_key: str | None = Header(default=None)):
     require_token(x_api_key)

@@ -1,0 +1,26 @@
+{
+  "symbol": "TSLA",
+  "horizon_days": 180,
+  "last_close": 382.7,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BEARISH",
+  "trend_score": -4.244,
+  "target_mid": 281.93,
+  "target_low": 117.51,
+  "target_high": 446.35,
+  "expected_return_pct": -26.33,
+  "confidence": 0.421,
+  "indicators": {
+    "sma50": 354.74,
+    "sma200": 373.68,
+    "rsi14": 55.0,
+    "daily_volatility": 0.032,
+    "trend_r2": 0.283
+  },
+  "data_points": 100,
+  "data_source": "market-data",
+  "history_warning": "Only 100 daily bars for a 180d horizon — wide bands = uncertainty.",
+  "generated_at": "2026-10-11T05:37:08.084738+00:00",
+  "cache_hit": false
+}

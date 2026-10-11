@@ -73,8 +73,8 @@
     /* hide chart.js tooltip border */
     canvas { background: transparent; }
     .hb-logo-frame {
-      height: clamp(64px, calc(3.2vw + 34px), 84px);
-      width: clamp(64px, calc(3.2vw + 34px), 84px);
+      height: clamp(52px, calc(2.6vw + 27px), 68px);
+      width: clamp(52px, calc(2.6vw + 27px), 68px);
       overflow: hidden;
       display: inline-flex;
       align-items: center;
@@ -84,7 +84,7 @@
     }
     .hb-logo {
       width: auto;
-      height: calc(100% - 20px);
+      height: calc(100% - 16px);
       object-fit: contain;
       background: var(--logo-bg);
       transform: scale(1.2830);
@@ -481,7 +481,7 @@
     }
     .header-left-row {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       min-width: max-content;
       flex: 0 0 auto;
@@ -539,6 +539,78 @@
       color: #97a0ab;
       text-transform: uppercase;
     }
+    .header-horizon {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .header-horizon-label {
+      /* Neon bright blue, same palette as the STOP CRON button */
+      color: #c9f9ff;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      text-transform: uppercase;
+      text-shadow: 0 0 5px rgba(117, 232, 255, 0.55);
+    }
+    .header-horizon-select {
+      background: rgba(23, 87, 104, 0.18);
+      border: 1px solid #2d7e99;
+      color: #c9f9ff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      padding: 1px 5px;
+      border-radius: 2px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .header-horizon-select:hover {
+      border-color: #75e8ff;
+      color: #ebfeff;
+      background: rgba(23, 87, 104, 0.3);
+    }
+    .header-horizon-select:focus {
+      outline: none;
+      border-color: #75e8ff;
+      box-shadow: 0 0 4px rgba(117, 232, 255, 0.6);
+    }
+    .header-horizon-select:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    /* Padlock on the right of the HORIZON frame: open = value editable,
+       closed = value frozen (state persisted server-side, survives restarts). */
+    .header-horizon-lock {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(23, 87, 104, 0.18);
+      border: 1px solid #2d7e99;
+      border-radius: 2px;
+      padding: 1px 3px;
+      line-height: 1;
+      cursor: pointer;
+      color: #75e8ff;
+      text-shadow: 0 0 5px rgba(117, 232, 255, 0.55);
+    }
+    .header-horizon-lock:hover {
+      border-color: #75e8ff;
+    }
+    .header-horizon-lock.is-locked {
+      color: #ffb000;
+      border-color: #8a6512;
+      text-shadow: 0 0 5px rgba(255, 176, 0, 0.55);
+    }
+    .header-horizon-lock.is-locked:hover {
+      border-color: #ffb000;
+    }
+    .header-horizon-lock .lock-closed { display: none; }
+    .header-horizon-lock.is-locked .lock-open { display: none; }
+    .header-horizon-lock.is-locked .lock-closed { display: block; }
   </style>
 </head>
 <body class="min-h-screen">
@@ -548,20 +620,22 @@
     <div class="px-4 py-2">
       <div class="header-top-row">
         <div class="header-left-row">
-        <div class="flex items-center gap-3">
-          <a href="http://honeybarrel.org" target="_blank" rel="noopener noreferrer" aria-label="Honey-Barrel Homepage" data-testid="honey-barrel-logo-link">
-            <span class="hb-logo-frame">
-              <img
-                src="honey_barrel_logo_260717_oval.png"
-                alt="Honey Barrel Logo"
-                class="hb-logo"
-                data-testid="honey-barrel-logo"
-              />
-            </span>
-          </a>
-          <span class="ticker text-base">HONEY-BARREL no1</span>
-          <span class="muted">//</span>
-          <span class="accent">INVESTMENT ANALYST TERMINAL</span>
+        <div class="flex flex-col gap-1">
+          <div class="flex items-center gap-3 whitespace-nowrap">
+            <a href="http://honeybarrel.org" target="_blank" rel="noopener noreferrer" aria-label="Honey-Barrel Homepage" data-testid="honey-barrel-logo-link">
+              <span class="hb-logo-frame">
+                <img
+                  src="honey_barrel_logo_260717_oval.png"
+                  alt="Honey Barrel Logo"
+                  class="hb-logo"
+                  data-testid="honey-barrel-logo"
+                />
+              </span>
+            </a>
+            <span class="ticker text-base">HONEY BARREL</span>
+            <span class="muted">|</span>
+            <span class="accent">INVESTMENT ANALYST STACK</span>
+          </div>
         </div>
         <div class="cash-hero" data-testid="cash-hero">
           <div class="cash-hero-main">
@@ -581,7 +655,33 @@
           </div>
           <div class="cash-market-pulse closed" id="market-pulse" data-testid="market-pulse"></div>
         </div>
-        <span class="muted"><span id="api-version" data-testid="api-version">v0.1.2 (BETA)</span></span>
+        <div class="flex flex-col items-end gap-1 whitespace-nowrap">
+          <span class="muted"><span id="api-version" data-testid="api-version">v0.1.2 (BETA)</span></span>
+          <div class="flex items-center justify-end">
+            <span class="header-horizon" data-testid="horizon-header-switch" title="Global forecast horizon — drives forecasts, chart, watchlist outlook and the cron runner cycle. The padlock freezes the current value (persisted server-side)">
+              <span class="header-horizon-label">HORIZON</span>
+              <select id="horizon-global-select" data-testid="horizon-global-select" class="header-horizon-select">
+                <option value="short">SHORT (1D ML)</option>
+                <option value="30">LONG 30D</option>
+                <option value="90">LONG 90D</option>
+                <option value="180">LONG 180D</option>
+                <option value="365">LONG 365D</option>
+              </select>
+              <button type="button" id="horizon-lock-btn" data-testid="horizon-lock-btn"
+                      class="header-horizon-lock" aria-pressed="false"
+                      title="HORIZON unlocked — click the padlock to lock the current value (survives reloads and container restarts)">
+                <svg class="lock-open" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2" fill="currentColor"></rect>
+                  <path d="M16 11V7a4 4 0 0 0-8 0v1" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+                </svg>
+                <svg class="lock-closed" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2" fill="currentColor"></rect>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
+                </svg>
+              </button>
+            </span>
+          </div>
+        </div>
         </div>
 
         <div class="header-status-stack">
@@ -823,7 +923,30 @@
 
           <div class="col-span-7 flex flex-col justify-between">
             <div>
-              <div class="muted text-xs">ML RECOMMENDATION</div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="muted text-xs">ML RECOMMENDATION</div>
+                <label class="flex items-center gap-2 text-xs" data-testid="horizon-switch">
+                  <span class="muted">HORIZON</span>
+                  <select id="horizon-select" data-testid="horizon-select" class="bg-transparent border border-[color:var(--border)] px-1 py-0.5 text-xs">
+                    <option value="short" selected>SHORT (1D ML)</option>
+                    <option value="30">LONG 30D</option>
+                    <option value="90">LONG 90D</option>
+                    <option value="180">LONG 180D</option>
+                    <option value="365">LONG 365D</option>
+                  </select>
+                </label>
+              </div>
+              <div id="longterm-box" data-testid="longterm-box" class="hidden mt-2 border border-[color:var(--border)] p-2 text-xs space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="muted">LONG-TERM TREND</span>
+                  <span id="lt-trend" data-testid="lt-trend" class="pill px-2 py-0.5">—</span>
+                </div>
+                <div class="flex justify-between"><span class="muted">TARGET</span><span class="num" id="lt-target" data-testid="lt-target">—</span></div>
+                <div class="flex justify-between"><span class="muted">RANGE</span><span class="num" id="lt-range" data-testid="lt-range">—</span></div>
+                <div class="flex justify-between"><span class="muted">EXP. RETURN</span><span class="num" id="lt-return" data-testid="lt-return">—</span></div>
+                <div class="flex justify-between"><span class="muted">CONFIDENCE</span><span class="num" id="lt-conf" data-testid="lt-conf">—</span></div>
+                <div class="muted" id="lt-meta" data-testid="lt-meta">—</div>
+              </div>
               <div class="flex items-baseline gap-4 mt-1">
                 <span id="sel-action" data-testid="selected-action"
                   class="pill text-2xl px-3 py-1" style="font-weight:700;">—</span>
@@ -883,7 +1006,7 @@
         <div class="col-span-8 panel relative" data-testid="chart-panel">
           <div class="panel-h flex justify-between items-center">
             <span class="accent">[03]</span>
-            <span class="muted uppercase tracking-widest">Price Series (90D)</span>
+            <span class="muted uppercase tracking-widest" id="chart-title" data-testid="chart-title">Price Series (90D · 1D ML)</span>
             <span class="muted text-xs" id="chart-meta">—</span>
           </div>
           <div class="p-3" style="height: 320px;">
@@ -939,6 +1062,11 @@
       watchlist: [],
       checkedWatchlist: new Set(),
       analyses: {},        // ticker -> {action, confidence, price}
+      horizon: 'short',   // default 'short' = Price Series (90D · 1D ML); server-side value wins on boot
+      forecast: null,      // last long-term forecast payload for state.selected
+      mlPrediction: null,  // last short-term ML prediction for state.selected
+      batchForecasts: {},  // horizon -> {ticker -> forecast} from /api/forecast/longterm/batch
+      lastSeries: null,    // last /api/data/series payload rendered on the [03] chart
       tradingGuardrails: null,
       tradingOrderQty: { buy: 1, sell: 1 },
       retrainCycles: 0,
@@ -2066,20 +2194,23 @@
       tbody.innerHTML = state.watchlist.map(s => {
         const a = state.analyses[s.ticker] || {};
         const hasError = !!a.error;
-        const action = (a.action || '—').toUpperCase();
-        const actionLabel = hasError ? 'ERR' : action;
-        const actCls = hasError
-          ? 'action-sell'
-          : action === 'BUY' ? 'action-buy' : action === 'SELL' ? 'action-sell' : action === 'HOLD' ? 'action-hold' : 'muted';
-        const conf = a.confidence != null ? fmt.pct(a.confidence) : '—';
-        const price = a.price != null ? fmt.money(a.price) : '—';
+        const lt = getBatchForecast(s.ticker);
+        const action = (lt && !lt.error ? (forecastAction(lt) || '—') : (a.action || '—')).toUpperCase();
+        const actionLabel = hasError && !lt ? 'ERR' : action;
+        const actCls = action === 'BUY' ? 'action-buy' : action === 'SELL' ? 'action-sell' : action === 'HOLD' ? 'action-hold' : 'muted';
+        const confVal = (lt && lt.confidence != null) ? lt.confidence : a.confidence;
+        const conf = confVal != null ? fmt.pct(confVal) : '—';
+        const price = a.price != null ? fmt.money(a.price) : (lt && lt.last_close != null ? fmt.money(lt.last_close) : '—');
         const active = state.selected === s.ticker ? 'row-active' : '';
         const checked = state.checkedWatchlist.has(s.ticker) ? 'checked' : '';
-        const title = hasError ? ` title="${String(a.error).replace(/"/g, '&quot;')}"` : '';
+        const errTitle = hasError ? String(a.error).replace(/"/g, '&quot;') : '';
+        const ltTitle = lt && lt.history_warning ? `${lt.horizon_days}d: ${lt.history_warning}`.replace(/"/g, '&quot;') : '';
+        const title = errTitle || ltTitle ? ` title="${errTitle || ltTitle}"` : '';
+        const suffix = lt && !lt.error ? ` <span class="muted text-xs">${lt.horizon_days}d</span>` : '';
         return `<tr class="row-hover ${active}" data-ticker="${s.ticker}" data-testid="watchlist-row-${s.ticker}">
           <td class="text-center"><input type="checkbox" class="watchlist-check" data-watchlist-ticker="${s.ticker}" ${checked} aria-label="select ${s.ticker}" /></td>
           <td class="ticker">${s.ticker}</td>
-          <td><span class="pill ${actCls}"${title}>${actionLabel}</span></td>
+          <td><span class="pill ${actCls}"${title}>${actionLabel}</span>${suffix}</td>
           <td class="num text-right">${conf}</td>
           <td class="num text-right">${price}</td>
           <td class="text-right muted text-xs">▶</td>
@@ -2130,6 +2261,15 @@
       document.getElementById('sel-action').textContent = '—';
       document.getElementById('sel-action').className = 'pill text-2xl px-3 py-1';
       document.getElementById('sel-confidence').textContent = '—';
+      state.mlPrediction = null;
+      state.forecast = null;
+      state.lastSeries = null;
+      document.getElementById('chart-title').textContent = `Price Series (${chartWindowLabel()})`;
+      document.getElementById('longterm-box').classList.add('hidden');
+      ['lt-trend', 'lt-target', 'lt-range', 'lt-return', 'lt-conf', 'lt-meta'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = '—';
+      });
       ['buy','hold','sell'].forEach(k => setProb(k, 0));
       document.getElementById('fund-list').innerHTML = '<div class="muted text-xs">select a ticker…</div>';
       if (state.chart) { state.chart.destroy(); state.chart = null; }
@@ -2251,7 +2391,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ticker, force_retrain: false })
         }).then(r => r.json()).catch(e => ({ success:false, error:String(e) })),
-        fetch(`${API}/api/data/series?ticker=${encodeURIComponent(ticker)}&points=90`)
+        fetch(`${API}/api/data/series?ticker=${encodeURIComponent(ticker)}&points=${chartPoints()}`)
           .then(r => r.json()).catch(e => ({ success:false, error:String(e) })),
       ]);
 
@@ -2259,6 +2399,7 @@
       renderChart(series);
       renderFundamentals(analyze);
       await fetchTradingGuardrails(ticker);
+      loadLongtermForecast();
 
       setLastUpdateNow();
     }
@@ -2271,16 +2412,9 @@
       }
       const p = j.prediction || {};
       const probs = p.probabilities || {};
-      const action = (p.action || '—').toUpperCase();
+      state.mlPrediction = p;
+      applyHorizonView();
 
-      const el = document.getElementById('sel-action');
-      el.textContent = action;
-      el.className = 'pill text-2xl px-3 py-1';
-      if (action === 'BUY')  el.classList.add('action-buy');
-      if (action === 'SELL') el.classList.add('action-sell');
-      if (action === 'HOLD') el.classList.add('action-hold');
-
-      document.getElementById('sel-confidence').textContent = fmt.pct(p.confidence);
       document.getElementById('sel-price').textContent = fmt.money(p.latest_price);
       updateTradingButtons(p.latest_price);
 
@@ -2309,6 +2443,154 @@
       const w = (v == null) ? 0 : Math.max(0, Math.min(1, Number(v))) * 100;
       document.getElementById('prob-' + k).style.width = w.toFixed(1) + '%';
       document.getElementById('prob-' + k + '-txt').textContent = w.toFixed(1) + '%';
+    }
+
+    // ---------- LONG-TERM HORIZON (Market Outlook) --------------------------
+    const LONG_HORIZONS = ['30', '90', '180', '365'];
+
+    function isLongHorizon() {
+      return LONG_HORIZONS.includes(String(state.horizon));
+    }
+
+    function forecastMatchesSelection(f) {
+      return !!(f && f.symbol && state.selected
+        && f.symbol === state.selected
+        && Number(f.horizon_days) === Number(state.horizon));
+    }
+
+    function setActionPill(action) {
+      const el = document.getElementById('sel-action');
+      el.textContent = action;
+      el.className = 'pill text-2xl px-3 py-1';
+      if (action === 'BUY')  el.classList.add('action-buy');
+      if (action === 'SELL') el.classList.add('action-sell');
+      if (action === 'HOLD') el.classList.add('action-hold');
+    }
+
+    function forecastAction(f) {
+      if (!f || f.error) return null;
+      if (f.trend === 'BULLISH') return 'BUY';
+      if (f.trend === 'BEARISH') return 'SELL';
+      return 'HOLD';
+    }
+
+    // Reconcile the big action pill + confidence with the selected horizon:
+    // 'short' → short-term ML prediction, otherwise → long-term forecast.
+    function applyHorizonView() {
+      const box = document.getElementById('longterm-box');
+      const useForecast = isLongHorizon() && forecastMatchesSelection(state.forecast);
+      if (!useForecast) {
+        // long horizon without a loaded forecast yet → keep box visible (loading state)
+        if (box) box.classList.toggle('hidden', !isLongHorizon());
+        if (state.selected && state.mlPrediction) {
+          const p = state.mlPrediction;
+          setActionPill((p.action || '—').toUpperCase());
+          document.getElementById('sel-confidence').textContent = fmt.pct(p.confidence);
+        }
+        updateTradingButtons();
+        return;
+      }
+
+      const f = state.forecast;
+      setActionPill(forecastAction(f) || '—');
+      document.getElementById('sel-confidence').textContent = fmt.pct(f.confidence);
+      if (box) box.classList.remove('hidden');
+      updateTradingButtons();
+    }
+
+    function renderLongterm(f) {
+      const trendEl = document.getElementById('lt-trend');
+      const trend = (f.trend || '—').toUpperCase();
+      trendEl.textContent = trend;
+      trendEl.className = 'pill px-2 py-0.5'
+        + (trend === 'BULLISH' ? ' action-buy' : trend === 'BEARISH' ? ' action-sell' : ' action-hold');
+      document.getElementById('lt-target').textContent = fmt.money(f.target_mid);
+      document.getElementById('lt-range').textContent =
+        `${fmt.money(f.target_low)} – ${fmt.money(f.target_high)}`;
+      document.getElementById('lt-return').textContent =
+        (f.expected_return_pct != null ? (f.expected_return_pct >= 0 ? '+' : '') + Number(f.expected_return_pct).toFixed(2) + '%' : '—');
+      document.getElementById('lt-return').style.color =
+        f.expected_return_pct > 0 ? 'var(--green)' : f.expected_return_pct < 0 ? 'var(--red)' : '';
+      document.getElementById('lt-conf').textContent = fmt.pct(f.confidence);
+      const warn = f.history_warning ? ` ⚠ ${f.history_warning}` : '';
+      document.getElementById('lt-meta').textContent =
+        `${f.horizon_days}d · ${f.data_points || '?'} bars · ${f.data_source || '?'}${warn}`;
+      applyHorizonView();
+      if (state.lastSeries) renderChart(state.lastSeries);   // refresh [03] with target projection
+    }
+
+    async function loadLongtermForecast() {
+      const ticker = state.selected;
+      if (!ticker) return;
+      const box = document.getElementById('longterm-box');
+      if (!isLongHorizon()) {
+        state.forecast = null;
+        applyHorizonView();
+        return;
+      }
+      if (box) box.classList.remove('hidden');
+      document.getElementById('lt-trend').textContent = '…';
+      document.getElementById('lt-meta').textContent = `loading ${state.horizon}d forecast…`;
+      try {
+        const r = await fetch(`${API}/api/forecast/longterm?ticker=${encodeURIComponent(ticker)}&horizon_days=${encodeURIComponent(state.horizon)}`);
+        const j = await r.json().catch(() => null);
+        if (state.selected !== ticker || !isLongHorizon()) return;   // stale response
+        if (!j || !j.success) throw new Error(getErrMsg(j) || 'forecast failed');
+        state.forecast = j;
+        renderLongterm(j);
+      } catch (e) {
+        if (state.selected !== ticker) return;
+        state.forecast = null;
+        document.getElementById('lt-trend').textContent = 'ERR';
+        document.getElementById('lt-trend').className = 'pill px-2 py-0.5 action-sell';
+        document.getElementById('lt-meta').textContent = String(e && e.message ? e.message : e);
+        applyHorizonView();
+      }
+    }
+
+    async function loadBatchForecasts() {
+      if (!isLongHorizon()) { state.batchForecasts = {}; renderWatchlist(); return; }
+      try {
+        const r = await fetch(`${API}/api/forecast/longterm/batch?horizon_days=${encodeURIComponent(state.horizon)}`);
+        const j = await r.json().catch(() => null);
+        if (!j || !j.success || !Array.isArray(j.forecasts)) return;
+        if (Number(j.horizon_days) !== Number(state.horizon)) return;  // stale response
+        const map = {};
+        j.forecasts.forEach(f => { if (f && f.symbol) map[f.symbol] = f; });
+        state.batchForecasts = { ...(state.batchForecasts || {}), [String(state.horizon)]: map };
+        renderWatchlist();
+      } catch (e) {
+        console.warn('[loadBatchForecasts]', e);
+      }
+    }
+
+    function getBatchForecast(ticker) {
+      if (!isLongHorizon()) return null;
+      const map = (state.batchForecasts || {})[String(state.horizon)];
+      return (map && map[ticker]) || null;
+    }
+
+    // Chart window follows the selected horizon: 90 pts for 1D ML, else horizon days.
+    function chartPoints() {
+      return isLongHorizon() ? Number(state.horizon) : 90;
+    }
+
+    function chartWindowLabel() {
+      return isLongHorizon() ? `${state.horizon}D · LONG-TERM` : '90D · 1D ML';
+    }
+
+    async function loadSeries(ticker = state.selected) {
+      if (!ticker) return;
+      const pts = chartPoints();
+      document.getElementById('chart-meta').textContent = 'loading…';
+      try {
+        const j = await fetch(`${API}/api/data/series?ticker=${encodeURIComponent(ticker)}&points=${pts}`)
+          .then(r => r.json()).catch(() => null);
+        if (state.selected !== ticker || chartPoints() !== pts) return;  // stale response
+        if (j) renderChart(j);
+      } catch (e) {
+        console.warn('[loadSeries]', e);
+      }
     }
 
     function renderFundamentals(j) {
@@ -2340,23 +2622,59 @@
 
     function renderChart(j) {
       const cnv = document.getElementById('price-chart');
+      const titleEl = document.getElementById('chart-title');
       if (!j || !j.success || !j.series || !j.series.length) {
         document.getElementById('chart-meta').textContent = 'no data';
+        if (titleEl) titleEl.textContent = `Price Series (${chartWindowLabel()})`;
         if (state.chart) state.chart.destroy();
         state.chart = null;
         const ctx = cnv.getContext('2d');
         ctx.clearRect(0, 0, cnv.width, cnv.height);
         return;
       }
+      state.lastSeries = j;
+      if (titleEl) titleEl.textContent = `${isLongHorizon() ? 'Outlook' : 'Price'} Series (${chartWindowLabel()})`;
+
       const labels = j.series.map(p => p.date);
       const closes = j.series.map(p => p.close);
       const first = closes[0], last = closes[closes.length - 1];
       const chgPct = ((last - first) / first) * 100;
+
+      // Long-term horizon: extend the chart with the forecast projection.
+      const ltF = isLongHorizon() ? state.forecast : null;
+      const showProjection = forecastMatchesSelection(ltF) && !ltF.error
+        && Number.isFinite(Number(ltF.target_mid));
+      const datasets = [{
+        label: 'close',
+        data: closes,
+        borderColor: '#ffb000',
+        backgroundColor: 'rgba(255,176,0,0.08)',
+        tension: 0.15,
+        fill: true,
+        pointRadius: 0,
+        borderWidth: 1.5,
+      }];
+      let metaTail = '';
+      if (showProjection) {
+        const f = ltF;
+        const n = closes.length;
+        labels.push(`${f.horizon_days}d target`);
+        datasets[0].data = [...closes, null];
+        const pad = (v) => [...new Array(n - 1).fill(null), last, v];
+        const projColor = f.expected_return_pct > 0 ? '#2ecc71' : f.expected_return_pct < 0 ? '#e74c3c' : '#6a7480';
+        datasets.push(
+          { label: 'target high', data: pad(f.target_high), borderColor: 'rgba(106,116,128,0.7)', borderDash: [3, 4], pointRadius: 0, borderWidth: 1, fill: false, tension: 0 },
+          { label: 'target low',  data: pad(f.target_low),  borderColor: 'rgba(106,116,128,0.7)', borderDash: [3, 4], pointRadius: 0, borderWidth: 1, fill: false, tension: 0 },
+          { label: 'target',      data: pad(f.target_mid),  borderColor: projColor, borderDash: [6, 4], pointRadius: 3, pointBackgroundColor: projColor, borderWidth: 1.5, fill: false, tension: 0 },
+        );
+        metaTail = ` · tgt ${fmt.money(f.target_mid)} (${f.trend}, ${f.horizon_days}d)`;
+      }
+
       document.getElementById('chart-meta').textContent =
-        `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%`;
+        `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%${metaTail}`;
 
       const changeEl = document.getElementById('sel-change');
-      changeEl.textContent = `${chgPct >= 0 ? '▲' : '▼'} ${chgPct.toFixed(2)}% over 90D`;
+      changeEl.textContent = `${chgPct >= 0 ? '▲' : '▼'} ${chgPct.toFixed(2)}% over ${chartWindowLabel()}`;
       changeEl.style.color = chgPct >= 0 ? 'var(--green)' : 'var(--red)';
 
       const ctx = cnv.getContext('2d');
@@ -2365,15 +2683,7 @@
         type: 'line',
         data: {
           labels,
-          datasets: [{
-            data: closes,
-            borderColor: '#ffb000',
-            backgroundColor: 'rgba(255,176,0,0.08)',
-            tension: 0.15,
-            fill: true,
-            pointRadius: 0,
-            borderWidth: 1.5,
-          }]
+          datasets,
         },
         options: {
           responsive: true, maintainAspectRatio: false,
@@ -2445,6 +2755,21 @@
         alert('Order disabled by current trading limit.');
         return;
       }
+
+      // Horizon-aware guard: warn when the order contradicts the active long-term trend.
+      const ltF = isLongHorizon() ? state.forecast : null;
+      if (forecastMatchesSelection(ltF) && !ltF.error) {
+        const ltAction = forecastAction(ltF);
+        if (side === 'buy' && ltAction === 'SELL') {
+          const go = confirm(`${ltF.horizon_days}d forecast is BEARISH (target ${fmt.money(ltF.target_mid)}, exp ${Number(ltF.expected_return_pct).toFixed(2)}%). Buy anyway?`);
+          if (!go) return;
+        }
+        if (side === 'sell' && ltAction === 'BUY') {
+          const go = confirm(`${ltF.horizon_days}d forecast is BULLISH (target ${fmt.money(ltF.target_mid)}, exp +${Number(ltF.expected_return_pct).toFixed(2)}%). Sell anyway?`);
+          if (!go) return;
+        }
+      }
+
       if (!skipConfirm) {
         const confirmed = confirm(`Place ${side.toUpperCase()} order: ${formatQty(qty)} share(s) of ${state.selected}?`);
         if (!confirmed) return;
@@ -2717,6 +3042,147 @@
       await analyzeAll();
     });
 
+    // ----------- GLOBAL HORIZON SWITCH (header + Market Outlook) -----------
+    // One shared state.horizon drives: outlook pill/box, [03] chart window and
+    // projection, watchlist outlook rows, the full analyze cycle, and the cron
+    // runner (via POST /api/horizon persisted server-side).
+    // Default is "short" (Price Series · 90D · 1D ML); the server-side value is
+    // the source of truth on boot, so the app NEVER reverts a previously
+    // changed horizon back to the default (or any other value). The padlock
+    // freezes the current value — its state is persisted server-side too, so
+    // even a container restart keeps it closed.
+    const HORIZON_STORAGE_KEY = 'honey_outlook_horizon';
+    let horizonLocked = false;
+    let suppressHorizonPush = false;     // silent local rollback → never unlocks on failure
+    const horizonServer = { horizon: null, locked: false }; // last known server state
+
+    function horizonSelects() {
+      return [
+        document.getElementById('horizon-global-select'),
+        document.getElementById('horizon-select'),
+      ].filter(Boolean);
+    }
+
+    function horizonValueLabel() {
+      return state.horizon === 'short' ? 'SHORT (90D · 1D ML)' : `LONG ${state.horizon}D`;
+    }
+
+    function syncHorizonSelects() {
+      horizonSelects().forEach((sel) => {
+        if (sel.value !== state.horizon) sel.value = state.horizon;
+        sel.disabled = horizonLocked;   // lock freezes both controls
+      });
+    }
+
+    function renderHorizonLock() {
+      const btn = document.getElementById('horizon-lock-btn');
+      if (btn) {
+        btn.classList.toggle('is-locked', horizonLocked);
+        btn.setAttribute('aria-pressed', String(horizonLocked));
+        btn.title = horizonLocked
+          ? `HORIZON locked at ${horizonValueLabel()} — click the padlock to unlock (persisted server-side)`
+          : 'HORIZON unlocked — click the padlock to lock the current value (survives reloads and container restarts)';
+      }
+      syncHorizonSelects();
+    }
+
+    async function pushGlobalHorizon() {
+      // Persist real changes only — never rewrite what is already stored, so a
+      // page load cannot reset a previously changed horizon.
+      if (suppressHorizonPush) return;
+      if (horizonServer.horizon === state.horizon && horizonServer.locked === horizonLocked) return;
+      try {
+        const r = await fetch(`${API}/api/horizon`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ horizon: state.horizon, locked: horizonLocked }),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json().catch(() => null);
+        if (j && j.success) {
+          horizonServer.horizon = j.horizon;
+          horizonServer.locked = !!j.locked;
+          horizonLocked = horizonServer.locked;
+          renderHorizonLock();
+        }
+      } catch (e) {
+        console.warn('[setHorizon] push failed', e);
+        // Locked server-side (409): roll back to the persisted state locally,
+        // WITHOUT pushing — so a failed attempt can never unlock or overwrite
+        // the stored value.
+        if (horizonServer.horizon !== null
+            && (horizonServer.horizon !== state.horizon || horizonServer.locked !== horizonLocked)) {
+          suppressHorizonPush = true;
+          state.horizon = horizonServer.horizon;
+          horizonLocked = horizonServer.locked;
+          renderHorizonLock();
+          state.forecast = null;
+          applyHorizonView();
+          loadSeries();
+          loadLongtermForecast();
+          loadBatchForecasts();
+          suppressHorizonPush = false;
+        }
+      }
+    }
+
+    async function toggleHorizonLock() {
+      horizonLocked = !horizonLocked;
+      renderHorizonLock();               // immediate feedback (selects disable/enable)
+      await pushGlobalHorizon();
+    }
+
+    async function setHorizon(value, { cycle = true } = {}) {
+      if (!['short', ...LONG_HORIZONS].includes(String(value))) return;
+      const changed = state.horizon !== String(value);
+      state.horizon = String(value);
+      syncHorizonSelects();
+      try { localStorage.setItem(HORIZON_STORAGE_KEY, state.horizon); } catch (_e) { /* storage unavailable */ }
+      pushGlobalHorizon();               // no-op when it matches the server state
+      state.forecast = null;
+      applyHorizonView();              // show/hide long-term box + action pill immediately
+      loadSeries();                    // [03] chart window + title + projection follow horizon
+      loadLongtermForecast();          // detail panel (if a ticker is selected)
+      loadBatchForecasts();            // watchlist rows
+      if (cycle && changed) {
+        // Full compute cycle at the new horizon (forecast -> analyze -> outlook).
+        await analyzeAll({ retrain: false });
+        if (state.selected) loadLongtermForecast();
+      }
+    }
+
+    (function initHorizonSwitch() {
+      // Restore locally for instant paint, then adopt the server-side (global)
+      // horizon + lock — the server value always wins so the UI never reverts
+      // a previously changed setting.
+      let saved = null;
+      try { saved = localStorage.getItem(HORIZON_STORAGE_KEY); } catch (_e) { /* storage unavailable */ }
+      if (saved && ['short', ...LONG_HORIZONS].includes(saved)) {
+        state.horizon = saved;
+      }
+      horizonSelects().forEach((sel) => {
+        sel.addEventListener('change', () => setHorizon(sel.value));
+      });
+      const lockBtn = document.getElementById('horizon-lock-btn');
+      if (lockBtn) {
+        lockBtn.addEventListener('click', (e) => { e.preventDefault(); toggleHorizonLock(); });
+      }
+      fetch(`${API}/api/horizon`, { cache: 'no-store' })
+        .then((r) => r.json().catch(() => null))
+        .then((j) => {
+          if (j && j.success) {
+            horizonServer.horizon = String(j.horizon);
+            horizonServer.locked = !!j.locked;
+            horizonLocked = horizonServer.locked;
+            const h = horizonServer.horizon;
+            if (['short', ...LONG_HORIZONS].includes(h)) setHorizon(h, { cycle: false });
+          }
+          renderHorizonLock();
+        })
+        .catch(() => renderHorizonLock());
+      renderHorizonLock();
+    })();
+
     // ----------- AUTO-REFRESH --------------------------------------------
     function startAutoRefresh() {
       stopAutoRefresh();
@@ -2731,8 +3197,8 @@
         await refreshRunCycleLinks();
         if (state.selected) {
           // re-pull series quietly (no retrain — explicit RE-ANALYZE button only)
-          const j = await fetch(`${API}/api/data/series?ticker=${encodeURIComponent(state.selected)}&points=90`).then(r => r.json()).catch(()=>null);
-          if (j) renderChart(j);
+          await loadSeries();
+          if (isLongHorizon()) loadLongtermForecast();   // refresh outlook for selected ticker
         }
       }, interval);
     }
@@ -2766,6 +3232,10 @@
       // First tick on boot uses the same retrain setting as auto-refresh
       // so you start with freshly trained models, not stale cached ones.
       await analyzeAll({ retrain: document.getElementById('auto-retrain').checked });
+      if (isLongHorizon()) {
+        loadBatchForecasts();
+        if (state.selected) loadLongtermForecast();
+      }
       document.getElementById('auto-refresh').checked = true;
       startAutoRefresh();
     })();

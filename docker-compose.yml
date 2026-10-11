@@ -36,9 +36,8 @@ volumes:
   hermes_opt:
     external: true
     name: honey-barrel-stack_hermes_opt
-  market_data:
-    external: true
-    name: honey-barrel-stack-market-data
+  # market-data storage moved to a workspace bind mount (./market-data-data)
+  # so synced ticker data survives `docker compose down -v` — no volume here.
 
   #skill_data:
   #prometheus_data:
@@ -267,6 +266,13 @@ services:
       STACK_ENV_FILE: ".env"
       DOCKER_SOCKET_PATH: "/var/run/docker.sock"
       ALPACA_MCP_CONTAINER_NAME: "alpaca-mcp"
+      MARKET_DATA_BASE_URL: "${MARKET_DATA_BASE_URL:-http://market-data:8000}"
+      MARKET_DATA_API_TOKEN: "${MARKET_DATA_API_TOKEN:-}"
+      FORECAST_CACHE_DIR: "/data/cache/forecasts"
+      FORECAST_DEFAULT_HORIZONS: "${FORECAST_DEFAULT_HORIZONS:-30,90,180,365}"
+      # Watchlist DB lives on the mounted cache volume so it survives
+      # container recreation (default /data/watchlist.db was ephemeral).
+      WATCHLIST_DB: "/data/cache/watchlist.db"
       # CRONTABS page: where the real system crontab lives. The spool is mounted
       # below so `crontab -l` / `crontab -u USER -` (i.e. `crontab -e`) work.
       CRONTAB_SPOOL_DIR: "/var/spool/cron/crontabs"
@@ -1064,7 +1070,10 @@ services:
       - "127.0.0.1:${MARKET_DATA_PORT:-18002}:8000"
 
     volumes:
-      - market_data:/data
+      # Bind mount into the workspace (not a named docker volume) so the synced
+      # OHLCV history / metadata for all MARKET_DATA_TICKERS persists in the
+      # checkout and is visible to git — `docker compose down -v` cannot wipe it.
+      - ./market-data-data:/data
 
     networks:
       - backend-net

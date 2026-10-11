@@ -1,0 +1,26 @@
+{
+  "symbol": "ZBAO",
+  "horizon_days": 180,
+  "last_close": 0.06,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BEARISH",
+  "trend_score": -12.386,
+  "target_mid": 0.03,
+  "target_low": 0.01,
+  "target_high": 0.09,
+  "expected_return_pct": -54.33,
+  "confidence": 0.672,
+  "indicators": {
+    "sma50": 0.15,
+    "sma200": 0.59,
+    "rsi14": 23.7,
+    "daily_volatility": 0.0836,
+    "trend_r2": 0.635
+  },
+  "data_points": 446,
+  "data_source": "yahoo_nasdaq_fallback",
+  "history_warning": null,
+  "generated_at": "2026-10-11T05:37:08.066062+00:00",
+  "cache_hit": false
+}

@@ -1,0 +1,26 @@
+{
+  "symbol": "AMD",
+  "horizon_days": 180,
+  "last_close": 608.1,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BULLISH",
+  "trend_score": 4.677,
+  "target_mid": 792.44,
+  "target_low": 434.34,
+  "target_high": 1150.53,
+  "expected_return_pct": 30.31,
+  "confidence": 0.338,
+  "indicators": {
+    "sma50": 528.92,
+    "sma200": 519.94,
+    "rsi14": 47.4,
+    "daily_volatility": 0.0439,
+    "trend_r2": 0.182
+  },
+  "data_points": 100,
+  "data_source": "market-data",
+  "history_warning": "Only 100 daily bars for a 180d horizon — wide bands = uncertainty.",
+  "generated_at": "2026-10-11T05:37:08.093196+00:00",
+  "cache_hit": false
+}

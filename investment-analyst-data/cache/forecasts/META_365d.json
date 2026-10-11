@@ -1,0 +1,26 @@
+{
+  "symbol": "META",
+  "horizon_days": 365,
+  "last_close": 718.67,
+  "last_date": "2026-10-09",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BULLISH",
+  "trend_score": 4.762,
+  "target_mid": 1339.05,
+  "target_low": 932.61,
+  "target_high": 1745.48,
+  "expected_return_pct": 86.32,
+  "confidence": 0.306,
+  "indicators": {
+    "sma50": 639.73,
+    "sma200": 621.42,
+    "rsi14": 43.9,
+    "daily_volatility": 0.0296,
+    "trend_r2": 0.29
+  },
+  "data_points": 100,
+  "data_source": "market-data",
+  "history_warning": "Only 100 daily bars for a 365d horizon — wide bands = uncertainty.",
+  "generated_at": "2026-10-11T05:41:45.624691+00:00",
+  "cache_hit": false
+}
