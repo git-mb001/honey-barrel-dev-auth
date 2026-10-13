@@ -626,6 +626,21 @@
     .header-horizon-lock .lock-closed { display: none; }
     .header-horizon-lock.is-locked .lock-open { display: none; }
     .header-horizon-lock.is-locked .lock-closed { display: block; }
+    /* [03] chart trend-mode dropdown (same palette as HORIZON select) */
+    .chart-trend-select {
+      background: rgba(23, 87, 104, 0.18);
+      border: 1px solid #2d7e99;
+      color: #c9f9ff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      padding: 1px 5px;
+      border-radius: 2px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .chart-trend-select:hover { border-color: #75e8ff; color: #ebfeff; background: rgba(23, 87, 104, 0.3); }
+    .chart-trend-select:focus { outline: none; border-color: #75e8ff; box-shadow: 0 0 4px rgba(117, 232, 255, 0.6); }
   </style>
 </head>
 <body class="min-h-screen">
@@ -931,6 +946,7 @@
           <div class="col-span-5">
             <div class="muted text-xs">SYMBOL</div>
             <div class="ticker text-5xl tracking-wider" id="sel-ticker" data-testid="selected-ticker">—</div>
+            <div class="muted text-sm mt-1" id="sel-company" data-testid="selected-company" style="color: var(--muted);">—</div>
             <div class="mt-3 muted text-xs">LATEST</div>
             <div class="num text-2xl" id="sel-price" data-testid="selected-price">—</div>
             <div class="muted text-xs mt-1" id="sel-change" data-testid="selected-change">—</div>
@@ -1022,7 +1038,16 @@
           <div class="panel-h flex justify-between items-center">
             <span class="accent">[03]</span>
             <span class="muted uppercase tracking-widest" id="chart-title" data-testid="chart-title">Price Series (90D · 1D ML)</span>
-            <span class="muted text-xs" id="chart-meta">—</span>
+            <span class="flex items-center gap-2">
+              <select id="chart-trend-mode" data-testid="chart-trend-mode" class="chart-trend-select" aria-label="Price series trend display mode" title="Trend display mode (same as Portfolio > Open Positions > Trends)">
+                <option value="price">PRICE</option>
+                <option value="relative">RELATIVE %</option>
+                <option value="normalized">NORMALIZED</option>
+                <option value="open">OPEN REF</option>
+                <option value="sma">SMA</option>
+              </select>
+              <span class="muted text-xs" id="chart-meta">—</span>
+            </span>
           </div>
           <div class="p-3" style="height: 320px;">
             <canvas id="price-chart"></canvas>
@@ -1097,6 +1122,7 @@
       nasdaqLimit: 200,
       nasdaqTotal: 0,
       chart: null,
+      chartTrendMode: localStorage.getItem('outlook.chartTrendMode') || 'price', // [03] trend mode, mirrors Portfolio > Open Positions > Trends
       timer: null,
       healthRetryTimer: null,
       marketHoursTimer: null,
@@ -2351,6 +2377,7 @@
       document.getElementById('trading-meta').textContent = 'select a ticker to enable trading';
       document.getElementById('position-meta').textContent = 'position: —';
       document.getElementById('sel-ticker').textContent = '—';
+      document.getElementById('sel-company').textContent = '—';
       document.getElementById('sel-price').textContent = '—';
       document.getElementById('sel-change').textContent = '—';
       document.getElementById('sel-action').textContent = '—';
@@ -2469,6 +2496,15 @@
       state.selected = ticker;
       renderWatchlist();
       document.getElementById('sel-ticker').textContent = ticker;
+      document.getElementById('sel-company').textContent = '…';
+      fetch(`${API}/api/company-name?ticker=${encodeURIComponent(ticker)}`)
+        .then(r => r.json()).then(j => {
+          if (state.selected === ticker && j && j.success && j.company_name) {
+            document.getElementById('sel-company').textContent = j.company_name;
+          }
+        }).catch(() => {
+          if (state.selected === ticker) document.getElementById('sel-company').textContent = ticker;
+        });
       document.getElementById('reanalyze-btn').disabled = false;
       document.getElementById('remove-btn').disabled = false;
       document.getElementById('buy-btn').disabled = true;
@@ -2733,15 +2769,34 @@
       const labels = j.series.map(p => p.date);
       const closes = j.series.map(p => p.close);
       const first = closes[0], last = closes[closes.length - 1];
-      const chgPct = ((last - first) / first) * 100;
+      const chgPct = first !== 0 ? ((last - first) / first) * 100 : 0;
+
+      // [03] trend-mode transform (same 5 modes as Portfolio > Open Positions > Trends).
+      const mode = ['price', 'relative', 'normalized', 'open', 'sma'].includes(state.chartTrendMode)
+        ? state.chartTrendMode : 'price';
+      const toRelative = (arr) => arr.map(v => v == null ? null : (first !== 0 ? ((v - first) / first) * 100 : 0));
+      const lo = Math.min(...closes), hi = Math.max(...closes);
+      const span = Math.max(1e-9, hi - lo);
+      const toNormalized = (arr) => arr.map(v => v == null ? null : ((v - lo) / span) * 100);
+      const smaArr = closes.map((_, idx) => {
+        const start = Math.max(0, idx - 4);
+        const slice = closes.slice(start, idx + 1);
+        return slice.reduce((s, v) => s + v, 0) / slice.length;
+      });
+      const xform = (arr) => mode === 'relative' ? toRelative(arr)
+        : mode === 'normalized' ? toNormalized(arr) : arr;
+      const yTick = mode === 'relative' ? (v => `${Number(v).toFixed(2)}%`)
+        : mode === 'normalized' ? (v => Number(v).toFixed(0))
+        : (v => fmt.money(v));
 
       // Long-term horizon: extend the chart with the forecast projection.
       const ltF = isLongHorizon() ? state.forecast : null;
       const showProjection = forecastMatchesSelection(ltF) && !ltF.error
         && Number.isFinite(Number(ltF.target_mid));
+      const plotCloses = xform(closes);
       const datasets = [{
         label: 'close',
-        data: closes,
+        data: plotCloses,
         borderColor: '#ffb000',
         backgroundColor: 'rgba(255,176,0,0.08)',
         tension: 0.15,
@@ -2749,13 +2804,19 @@
         pointRadius: 0,
         borderWidth: 1.5,
       }];
+      if (mode === 'open') {
+        datasets.push({ label: 'open ref', data: xform(closes.map(() => first)), borderColor: 'rgba(106,116,128,0.7)', borderDash: [3, 4], pointRadius: 0, borderWidth: 1, fill: false, tension: 0 });
+      } else if (mode === 'sma') {
+        datasets.push({ label: 'sma 5', data: xform(smaArr), borderColor: 'rgba(0,188,212,0.8)', borderDash: [6, 4], pointRadius: 0, borderWidth: 1, fill: false, tension: 0 });
+      }
       let metaTail = '';
       if (showProjection) {
         const f = ltF;
         const n = closes.length;
         labels.push(`${f.horizon_days}d target`);
-        datasets[0].data = [...closes, null];
-        const pad = (v) => [...new Array(n - 1).fill(null), last, v];
+        datasets[0].data = [...plotCloses, null];
+        const padRaw = (v) => [...new Array(n - 1).fill(null), last, v];
+        const pad = (v) => xform(padRaw(v));
         const projColor = f.expected_return_pct > 0 ? '#2ecc71' : f.expected_return_pct < 0 ? '#e74c3c' : '#6a7480';
         datasets.push(
           { label: 'target high', data: pad(f.target_high), borderColor: 'rgba(106,116,128,0.7)', borderDash: [3, 4], pointRadius: 0, borderWidth: 1, fill: false, tension: 0 },
@@ -2766,7 +2827,7 @@
       }
 
       document.getElementById('chart-meta').textContent =
-        `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%${metaTail}`;
+        `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%${metaTail} · ${mode.toUpperCase()}`;
 
       const changeEl = document.getElementById('sel-change');
       changeEl.textContent = `${chgPct >= 0 ? '▲' : '▼'} ${chgPct.toFixed(2)}% over ${chartWindowLabel()}`;
@@ -2789,11 +2850,21 @@
           scales: {
             x: { ticks: { color: '#6a7480', font: { family: 'JetBrains Mono', size: 10 }, maxTicksLimit: 8 },
                  grid: { color: '#131820', drawBorder: false } },
-            y: { ticks: { color: '#6a7480', font: { family: 'JetBrains Mono', size: 10 }, callback: v => fmt.money(v) },
+            y: { ticks: { color: '#6a7480', font: { family: 'JetBrains Mono', size: 10 }, callback: yTick },
                  grid: { color: '#131820', drawBorder: false }, position: 'right' }
           }
         }
       });
+    }
+
+    // [03] trend-mode dropdown wiring (persists like Portfolio TREND_MODE_KEY).
+    function setChartTrendMode(value) {
+      const next = ['price', 'relative', 'normalized', 'open', 'sma'].includes(value) ? value : 'price';
+      state.chartTrendMode = next;
+      try { localStorage.setItem('outlook.chartTrendMode', next); } catch (e) {}
+      const sel = document.getElementById('chart-trend-mode');
+      if (sel && sel.value !== next) sel.value = next;
+      if (state.lastSeries) renderChart(state.lastSeries);
     }
 
     document.getElementById('reanalyze-btn').addEventListener('click', async () => {
@@ -3276,6 +3347,17 @@
         })
         .catch(() => renderHorizonLock());
       renderHorizonLock();
+    })();
+
+    // [03] trend-mode dropdown: restore saved mode, re-render chart on change.
+    (function initChartTrendMode() {
+      const sel = document.getElementById('chart-trend-mode');
+      if (!sel) return;
+      if (!['price', 'relative', 'normalized', 'open', 'sma'].includes(state.chartTrendMode)) {
+        state.chartTrendMode = 'price';
+      }
+      sel.value = state.chartTrendMode;
+      sel.addEventListener('change', () => setChartTrendMode(sel.value));
     })();
 
     // ----------- AUTO-REFRESH --------------------------------------------

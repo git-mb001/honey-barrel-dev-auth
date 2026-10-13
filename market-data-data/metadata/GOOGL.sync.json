@@ -1,12 +1,12 @@
 {
   "symbol": "GOOGL",
   "status": "ok",
-  "started_at_utc": "2026-10-11T05:22:41.666048+00:00",
   "provider": "alpha_vantage",
+  "started_at_utc": "2026-10-12T06:18:03.628850+00:00",
   "price_rows": 100,
   "first_date": "2026-05-19",
   "last_date": "2026-10-09",
-  "updated_at_utc": "2026-10-11T05:22:53.970412+00:00",
+  "updated_at_utc": "2026-10-12T06:18:15.938404+00:00",
   "history_years": 1,
   "formats": [
     "csv",

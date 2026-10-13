@@ -21,6 +21,6 @@
   "data_points": 100,
   "data_source": "market-data",
   "history_warning": "Only 100 daily bars for a 365d horizon — wide bands = uncertainty.",
-  "generated_at": "2026-10-11T05:41:45.629595+00:00",
+  "generated_at": "2026-10-12T19:25:12.439563+00:00",
   "cache_hit": false
 }

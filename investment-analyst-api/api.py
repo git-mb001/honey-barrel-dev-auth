@@ -1550,6 +1550,19 @@ async def live_watchlist() -> HTMLResponse:
     return HTMLResponse(content=build_html_page())
 
 
+@app.get("/api/company-name", include_in_schema=False)
+async def api_company_name(ticker: str = Query("")) -> dict[str, Any]:
+    """Company long name for a ticker (same NASDAQ directory as CURRENT ACTIVITY)."""
+    symbol = (ticker or "").strip().upper()
+    if not symbol:
+        raise HTTPException(status_code=400, detail="ticker is required")
+    try:
+        names = load_company_names()
+    except Exception:
+        names = {}
+    return {"success": True, "ticker": symbol, "company_name": names.get(symbol, symbol)}
+
+
 @app.get("/api/snapshot", include_in_schema=False)
 async def api_live_watchlist_snapshot(mode: str = "all") -> dict[str, Any]:
     normalized_mode = (mode or "all").strip().lower()
