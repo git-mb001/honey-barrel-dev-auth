@@ -242,7 +242,7 @@ async def _dispatch(
         if df is None or df.empty:
             return _text_envelope({"success": False, "error": f"no data for {ticker}"})
         fundamentals = data_fetcher.fetch_fundamentals(ticker)
-        return _text_envelope(predictor.train(df, ticker, fundamentals))
+        return _text_envelope(_resolve_predictor(predictor).train(df, ticker, fundamentals))
 
     if name == "model_predict":
         ticker = _require_str(args, "ticker")
@@ -253,11 +253,12 @@ async def _dispatch(
             return _text_envelope({"success": False, "error": f"no data for {ticker}"})
 
         fundamentals = data_fetcher.fetch_fundamentals(ticker)
+        active = _resolve_predictor(predictor)
         if force_retrain:
-            train_res = predictor.train(df, ticker, fundamentals)
+            train_res = active.train(df, ticker, fundamentals)
             if not train_res.get("success"):
                 return _text_envelope({"success": False, "error": train_res.get("error")})
-        return _text_envelope(predictor.predict(df, ticker, fundamentals))
+        return _text_envelope(active.predict(df, ticker, fundamentals))
 
     # --- analysis ------------------------------------------------------------
     if name == "analyze_stock":
@@ -269,9 +270,10 @@ async def _dispatch(
             return _text_envelope({"success": False, "error": f"no data for {ticker}"})
 
         fundamentals = data_fetcher.fetch_fundamentals(ticker)
-        train_res = predictor.train(df, ticker, fundamentals) if force_retrain else \
-            predictor.train(df, ticker, fundamentals)
-        pred_res = predictor.predict(df, ticker, fundamentals)
+        active = _resolve_predictor(predictor)
+        train_res = active.train(df, ticker, fundamentals) if force_retrain else \
+            active.train(df, ticker, fundamentals)
+        pred_res = active.predict(df, ticker, fundamentals)
         return _text_envelope(
             {
                 "success": pred_res.get("success", False),
@@ -292,7 +294,7 @@ async def _dispatch(
                     analyses.append({"ticker": t, "error": "no data"})
                     continue
                 fundamentals = data_fetcher.fetch_fundamentals(t)
-                pred = predictor.predict(df, t, fundamentals)
+                pred = _resolve_predictor(predictor).predict(df, t, fundamentals)
                 if pred.get("success"):
                     analyses.append(
                         {
@@ -393,6 +395,11 @@ async def _sse_stream():
     while True:
         await asyncio.sleep(15)
         yield {"event": "keep-alive", "data": "ping"}
+
+
+def _resolve_predictor(predictor):
+    """Accept a StockPredictor or a zero-arg resolver (for runtime switching)."""
+    return predictor() if callable(predictor) else predictor
 
 
 def build_mcp_router(data_fetcher, predictor, watchlist_mgr) -> APIRouter:

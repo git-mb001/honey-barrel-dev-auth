@@ -29,7 +29,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from config import DEMO_MODE, MODEL_ALGORITHM
 from data_fetcher import DataFetcher
 from mcp import attach_mcp
-from ml_model import StockPredictor
+from ml_model import DEFAULT_ALGORITHM, SUPPORTED_ALGORITHMS, StockPredictor, normalize_algorithm
 from watchlist import WatchListManager
 from live_watchlist import build_html_page, build_snapshot, load_company_names
 
@@ -55,7 +55,25 @@ async def no_cache_ui_responses(request, call_next):
 
 # Initialize services
 data_fetcher = DataFetcher()
-predictor = StockPredictor(algorithm=MODEL_ALGORITHM)
+_predictors: dict[str, StockPredictor] = {}
+
+
+def get_predictor(algorithm: str | None = None) -> StockPredictor:
+    """Return the (cached) predictor for an algorithm; default = active global one."""
+    try:
+        current = _read_global_algorithm()["algorithm"]
+    except NameError:
+        current = normalize_algorithm(MODEL_ALGORITHM)
+    algo = normalize_algorithm(algorithm if algorithm else current)
+    if algo not in _predictors:
+        _predictors[algo] = StockPredictor(algorithm=algo)
+    else:
+        _predictors[algo].algorithm = algo
+    return _predictors[algo]
+
+
+predictor = StockPredictor(algorithm=normalize_algorithm(MODEL_ALGORITHM))
+_predictors[predictor.algorithm] = predictor
 watchlist_mgr = WatchListManager()
 
 # Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
@@ -64,7 +82,7 @@ watchlist_mgr = WatchListManager()
 attach_mcp(
     app,
     data_fetcher=data_fetcher,
-    predictor=predictor,
+    predictor=get_predictor,
     watchlist_mgr=watchlist_mgr,
 )
 
@@ -2559,6 +2577,9 @@ STACK_ENV_FILE = os.getenv("STACK_ENV_FILE", "/workspace/.env")
 PORTFOLIO_HISTORY_DAYS = 5
 PORTFOLIO_DAILY_HISTORY_FILENAME = "portfolio_daily_history.jsonl"
 PORTFOLIO_DAILY_HISTORY_KEEP_DAYS = 60
+# Marker used when the stack/crontab was off for a whole UTC day, so the UI
+# can explain a 0/FLAT row instead of looking like "no trading activity".
+PORTFOLIO_SYSTEM_DOWN_NOTE = "System down — server/crontab off (no coverage)"
 
 ALPACA_CONTAINER_NAME = os.getenv("ALPACA_MCP_CONTAINER_NAME", "alpaca-mcp")
 PORTFOLIO_TREND_BARS_LIMIT = 24
@@ -3182,6 +3203,15 @@ def _upsert_portfolio_daily_snapshot(snapshot: dict[str, Any]) -> None:
         except (TypeError, ValueError):
             continue
         merged_row[key] = max(prev_val, new_val)
+    # Never let a same-day zero-activity poll erase a system_down marker.
+    if bool(prev.get("system_down")) and not bool(
+        merged_row.get("buy_notional") or merged_row.get("sell_notional") or merged_row.get("trades")
+    ):
+        merged_row["system_down"] = True
+        if not str(merged_row.get("note") or "").strip():
+            merged_row["note"] = str(prev.get("note") or PORTFOLIO_SYSTEM_DOWN_NOTE)
+        if str(merged_row.get("source") or "") not in ("system_down",):
+            merged_row["source"] = str(prev.get("source") or "system_down")
     merged[day_key] = merged_row
     merged_row["date"] = day_key
     # Backfill strategy when the newest snapshot for the day has none.
@@ -3326,6 +3356,8 @@ def _build_portfolio_historical_trends(
             "strategy": "",
             "strategy_updated_at": float("-inf"),
             "source": "reports",
+            "system_down": False,
+            "note": "",
         }
         for key in day_keys
     }
@@ -3360,6 +3392,13 @@ def _build_portfolio_historical_trends(
                 bucket["source"] = str(snapshot.get("source") or "daily_snapshot")
         if snap_trades > 0 and bucket.get("source") == "reports":
             bucket["source"] = str(snapshot.get("source") or "daily_snapshot")
+        snap_system_down = bool(snapshot.get("system_down"))
+        snap_note = str(snapshot.get("note") or "").strip()
+        if snap_system_down or snap_note == PORTFOLIO_SYSTEM_DOWN_NOTE:
+            bucket["system_down"] = True
+            bucket["note"] = PORTFOLIO_SYSTEM_DOWN_NOTE
+            if bucket.get("source") in (None, "", "reports"):
+                bucket["source"] = str(snapshot.get("source") or "system_down")
 
     # 2) Live backfill from Alpaca orders fills days missing from the file
     # (e.g. fresh deploy before the first snapshot was persisted).
@@ -3431,18 +3470,28 @@ def _build_portfolio_historical_trends(
     for index, day_key in enumerate(day_keys):
         bucket = buckets[day_key]
         net = float(bucket["sell"] - bucket["buy"])
-        if net > 0:
+        system_down = bool(bucket.get("system_down")) and not bool(
+            bucket["trades"] or bucket["buy"] > 0 or bucket["sell"] > 0
+        )
+        note = str(bucket.get("note") or "").strip()
+        if system_down and not note:
+            note = PORTFOLIO_SYSTEM_DOWN_NOTE
+        if system_down:
+            trend = "DOWN"
+            bias = "SYSTEM DOWN"
+        elif net > 0:
             trend = "UP"
         elif net < 0:
             trend = "DOWN"
         else:
             trend = "FLAT"
-        if bucket["buy"] > bucket["sell"]:
-            bias = "BUY BIAS"
-        elif bucket["sell"] > bucket["buy"]:
-            bias = "SELL BIAS"
-        else:
-            bias = "FLAT"
+        if not system_down:
+            if bucket["buy"] > bucket["sell"]:
+                bias = "BUY BIAS"
+            elif bucket["sell"] > bucket["buy"]:
+                bias = "SELL BIAS"
+            else:
+                bias = "FLAT"
         rows.append(
             {
                 "date": day_key,
@@ -3458,6 +3507,8 @@ def _build_portfolio_historical_trends(
                 "trades": int(bucket["trades"]),
                 "has_activity": bool(bucket["trades"] or bucket["buy"] > 0 or bucket["sell"] > 0),
                 "source": bucket.get("source") or "reports",
+                "system_down": system_down,
+                "note": note,
             }
         )
     return rows
@@ -5012,12 +5063,13 @@ async def persist_trading_guardrails(request: TradingGuardrailsUpdateRequest):
 @app.get("/api/data/series")
 async def fetch_series(
     ticker: str = Query(..., description="Stock ticker symbol"),
-    points: int = Query(90, ge=10, le=365, description="Max number of points to return"),
+    points: int = Query(90, ge=10, le=2000, description="Max number of points to return"),
 ):
     """Return OHLCV time series for the dashboard chart."""
     try:
-        # min_points extends the lookback so long horizons (up to 365 trading
-        # days) get enough history even when LOOKBACK_DAYS is small.
+        # min_points extends the lookback so long horizons (up to multi-year
+        # chart-only views, e.g. 3Y) get enough history even when
+        # LOOKBACK_DAYS is small.
         df = data_fetcher.fetch_historical_data(ticker, use_cache=True, min_points=points)
         if df is None or df.empty:
             raise HTTPException(status_code=404, detail=f"No data for {ticker}")
@@ -5088,7 +5140,7 @@ async def train_model(request: StockAnalysisRequest):
 
         fundamentals = data_fetcher.fetch_fundamentals(request.ticker)
 
-        result = predictor.train(df, request.ticker, fundamentals)
+        result = get_predictor().train(df, request.ticker, fundamentals)
         if not result.get("success"):
             raise HTTPException(status_code=400, detail=result.get("error"))
 
@@ -5110,7 +5162,7 @@ async def predict_stock(request: StockAnalysisRequest):
                 raise HTTPException(status_code=404, detail=f"No data found for {request.ticker}")
 
             fundamentals = data_fetcher.fetch_fundamentals(request.ticker)
-            train_result = predictor.train(df, request.ticker, fundamentals)
+            train_result = get_predictor().train(df, request.ticker, fundamentals)
             if not train_result.get("success"):
                 raise HTTPException(status_code=400, detail=train_result.get("error"))
 
@@ -5120,7 +5172,7 @@ async def predict_stock(request: StockAnalysisRequest):
             raise HTTPException(status_code=404, detail=f"No data found for {request.ticker}")
 
         fundamentals = data_fetcher.fetch_fundamentals(request.ticker)
-        result = predictor.predict(df, request.ticker, fundamentals)
+        result = get_predictor().predict(df, request.ticker, fundamentals)
 
         if not result.get("success"):
             raise HTTPException(status_code=400, detail=result.get("error"))
@@ -5212,13 +5264,13 @@ def analyze_stock(request: StockAnalysisRequest):
         fundamentals = data_fetcher.fetch_fundamentals(request.ticker)
 
         # Train model
-        train_result = predictor.train(df, request.ticker, fundamentals)
+        train_result = get_predictor().train(df, request.ticker, fundamentals)
         if not train_result.get("success"):
             # If training fails, try prediction anyway (may use cached model)
             pass
 
         # Get prediction
-        pred_result = predictor.predict(df, request.ticker, fundamentals)
+        pred_result = get_predictor().predict(df, request.ticker, fundamentals)
         if not pred_result.get("success"):
             raise HTTPException(status_code=400, detail=pred_result.get("error"))
 
@@ -5265,11 +5317,11 @@ def analyze_watchlist(
                 fundamentals = data_fetcher.fetch_fundamentals(ticker)
 
                 if force_retrain:
-                    train_res = predictor.train(df, ticker, fundamentals)
+                    train_res = get_predictor().train(df, ticker, fundamentals)
                     if train_res.get("success"):
                         retrained += 1
 
-                pred_result = predictor.predict(df, ticker, fundamentals)
+                pred_result = get_predictor().predict(df, ticker, fundamentals)
 
                 if pred_result.get("success"):
                     analyses.append(
@@ -5410,6 +5462,39 @@ def forecast_longterm_refresh(
     return forecast_longterm_batch(horizon_days=horizon_days, refresh=True)
 
 
+@app.get("/api/forecast/longterm/available")
+def forecast_longterm_available(
+    ticker: str = Query(..., description="Ticker symbol, e.g. AAPL"),
+):
+    """Horizons with a cached prediction for this ticker (drives [03] View: links).
+
+    Always includes the globally supported horizons; cached files for bigger
+    future horizons (e.g. 3Y) extend the list automatically.
+    """
+    try:
+        from forecast_longterm import FORECAST_CACHE_DIR, SUPPORTED_HORIZONS
+        symbol = ticker.upper().strip()
+        if not symbol:
+            raise HTTPException(status_code=400, detail="ticker is required")
+        horizons: set[int] = {int(h) for h in SUPPORTED_HORIZONS}
+        try:
+            for path in FORECAST_CACHE_DIR.glob(f"{symbol}_*d.json"):
+                stem = path.stem  # e.g. AAPL_1095d
+                tail = stem.rsplit("_", 1)[-1].rstrip("d")
+                try:
+                    horizons.add(int(float(tail)))
+                except (TypeError, ValueError):
+                    continue
+        except Exception:
+            pass
+        ordered = sorted(h for h in horizons if h > 0)
+        return {"success": True, "ticker": symbol, "horizons": ordered}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
 # ============================================================================
 # Global Horizon Switch (UI header + cron runner share one source of truth)
 # ============================================================================
@@ -5498,6 +5583,76 @@ async def set_global_horizon(request: HorizonRequest) -> dict[str, Any]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
     return {"success": True, **_read_global_horizon()}
+
+
+# ============================================================================
+# Global Algorithm Switch (UI header, inline below HORIZON)
+# ============================================================================
+
+GLOBAL_ALGORITHM_FILE = Path(os.getenv("GLOBAL_ALGORITHM_FILE", "/data/cache/global_algorithm.json"))
+GLOBAL_ALGORITHM_DEFAULT = normalize_algorithm(MODEL_ALGORITHM)
+
+
+def _normalize_global_algorithm(value: Any) -> str:
+    """Map arbitrary input (UI value, env string) to a supported algorithm."""
+    return normalize_algorithm(value) if str(value or "").strip() else GLOBAL_ALGORITHM_DEFAULT
+
+
+def _read_global_algorithm() -> dict:
+    algorithm = GLOBAL_ALGORITHM_DEFAULT
+    updated_at = None
+    try:
+        if GLOBAL_ALGORITHM_FILE.exists():
+            data = json.loads(GLOBAL_ALGORITHM_FILE.read_text(encoding="utf-8"))
+            algorithm = _normalize_global_algorithm(data.get("algorithm", GLOBAL_ALGORITHM_DEFAULT))
+            updated_at = data.get("updated_at")
+    except Exception:
+        pass
+    return {
+        "algorithm": algorithm,
+        "algorithms": list(SUPPORTED_ALGORITHMS),
+        "updated_at": updated_at,
+    }
+
+
+@app.get("/api/algorithm")
+async def get_global_algorithm() -> dict[str, Any]:
+    """Current global ML algorithm (set by the UI header Algorithm switch)."""
+    return {"success": True, **_read_global_algorithm()}
+
+
+class AlgorithmRequest(BaseModel):
+    algorithm: Optional[str] = None
+
+
+@app.post("/api/algorithm")
+async def set_global_algorithm(request: AlgorithmRequest) -> dict[str, Any]:
+    """Set the global ML algorithm; analyze/predict/train follow it.
+
+    The predictor instances are kept per-algorithm, so switching back is
+    instant (no retrain) when a cached model file exists.
+    """
+    algorithm = (
+        _read_global_algorithm()["algorithm"]
+        if request.algorithm is None
+        else _normalize_global_algorithm(request.algorithm)
+    )
+    try:
+        GLOBAL_ALGORITHM_FILE.parent.mkdir(parents=True, exist_ok=True)
+        GLOBAL_ALGORITHM_FILE.write_text(
+            json.dumps(
+                {
+                    "algorithm": algorithm,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    get_predictor(algorithm)
+    return {"success": True, **_read_global_algorithm()}
 
 
 # ============================================================================

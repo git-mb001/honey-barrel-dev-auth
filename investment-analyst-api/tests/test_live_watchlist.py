@@ -380,3 +380,32 @@ def test_upsert_portfolio_daily_snapshot_keeps_peak_and_adds_new_day(tmp_path, m
     assert rows[0]["buy_notional"] == 100.0
     assert rows[0]["sell_notional"] == 10.0
     assert rows[0]["strategy"] == "A.md"
+
+def test_historical_trends_mark_system_down_day():
+    today = date(2026, 10, 16)
+    rows = api._build_portfolio_historical_trends(
+        [],
+        today=today,
+        fallback_strategy="strategies/HTMR-Full_+_ATR-Swing_Strategy.md",
+        daily_snapshots=[
+            {
+                "date": "2026-10-15",
+                "buy_notional": 0.0,
+                "sell_notional": 0.0,
+                "trades": 0,
+                "strategy": "strategies/HTMR-Full_+_ATR-Swing_Strategy.md",
+                "strategy_source": "carried_forward",
+                "source": "system_down",
+                "system_down": True,
+                "note": api.PORTFOLIO_SYSTEM_DOWN_NOTE,
+            }
+        ],
+        alpaca_daily={},
+    )
+
+    by_date = {row["date"]: row for row in rows}
+    assert by_date["2026-10-15"]["system_down"] is True
+    assert by_date["2026-10-15"]["bias"] == "SYSTEM DOWN"
+    assert by_date["2026-10-15"]["trend"] == "DOWN"
+    assert by_date["2026-10-15"]["note"] == api.PORTFOLIO_SYSTEM_DOWN_NOTE
+    assert by_date["2026-10-15"]["has_activity"] is False

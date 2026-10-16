@@ -50,6 +50,16 @@
       background: linear-gradient(transparent 50%, rgba(255,255,255,0.012) 50%); background-size:100% 4px; }
     .blink  { animation: blink 1s steps(2, start) infinite; }
     @keyframes blink { to { visibility: hidden; } }
+    /* analyzing progress: three neon-green LEDs chasing left→right */
+    .leds       { display:inline-flex; align-items:center; gap:4px; margin-right:6px; vertical-align:middle; }
+    .leds i     { width:8px; height:8px; border-radius:50%; background:#0b3a22; animation:ledChase .9s infinite; }
+    .leds i:nth-child(2) { animation-delay:.3s; }
+    .leds i:nth-child(3) { animation-delay:.6s; }
+    .leds-label { color:var(--green); letter-spacing:1px; }
+    @keyframes ledChase {
+      0%, 100% { background:#0b3a22; box-shadow:none; transform:scale(1); }
+      18%      { background:var(--green); box-shadow:0 0 6px var(--green), 0 0 16px rgba(0,255,127,0.75); transform:scale(1.25); }
+    }
     input, button, select { font-family: inherit; font-size: inherit; }
     input[type="text"]    { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 6px 8px; outline: none; }
     input[type="text"]:focus { border-color: var(--amber); }
@@ -641,6 +651,38 @@
     }
     .chart-trend-select:hover { border-color: #75e8ff; color: #ebfeff; background: rgba(23, 87, 104, 0.3); }
     .chart-trend-select:focus { outline: none; border-color: #75e8ff; box-shadow: 0 0 4px rgba(117, 232, 255, 0.6); }
+    /* [03] chart-only horizon view links: neon blue, beneath the dates meta.
+       View-only: never touches the global HORIZON (state.horizon). */
+    .chart-view-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 10px;
+      align-items: center;
+      padding: 2px 12px 8px;
+      font-size: 11px;
+      letter-spacing: 0.4px;
+    }
+    .chart-view-links .chart-view-label {
+      color: var(--muted);
+      font-size: 10px;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+    }
+    .chart-view-link {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      color: #75e8ff;
+      font: inherit;
+      text-shadow: 0 0 5px rgba(117, 232, 255, 0.55);
+    }
+    .chart-view-link:hover { color: #ebfeff; text-decoration: underline; }
+    .chart-view-link.is-active {
+      color: #ebfeff;
+      font-weight: 700;
+      text-decoration: underline;
+    }
   </style>
 </head>
 <body class="min-h-screen">
@@ -709,6 +751,17 @@
                   <path d="M8 11V7a4 4 0 0 1 8 0v4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"></path>
                 </svg>
               </button>
+            </span>
+          </div>
+          <div class="flex items-center justify-end">
+            <span class="header-horizon" data-testid="algorithm-header-switch" title="Global ML algorithm — drives train/predict/analyze across REST and MCP. Switching back to a previously used algorithm reuses its cached model (no retrain).">
+              <span class="header-horizon-label">ALGORITHM</span>
+              <select id="algorithm-global-select" data-testid="algorithm-global-select" class="header-horizon-select">
+                <option value="xgboost">XGBOOST</option>
+                <option value="histgb">HISTGB</option>
+                <option value="random_forest">RANDOM FOREST</option>
+                <option value="ensemble">ENSEMBLE (XGB+HISTGB)</option>
+              </select>
             </span>
           </div>
         </div>
@@ -1052,6 +1105,9 @@
           <div class="p-3" style="height: 320px;">
             <canvas id="price-chart"></canvas>
           </div>
+          <div class="chart-view-links" id="chart-view-links" data-testid="chart-view-links" title="Chart-only view: changes just the [03] window, global HORIZON stays untouched">
+            <span class="chart-view-label">View:</span>
+          </div>
         </div>
 
         <div class="col-span-4 panel relative" data-testid="fundamentals-panel">
@@ -1123,6 +1179,8 @@
       nasdaqTotal: 0,
       chart: null,
       chartTrendMode: localStorage.getItem('outlook.chartTrendMode') || 'price', // [03] trend mode, mirrors Portfolio > Open Positions > Trends
+      chartViewDays: null,  // [03] chart-only view override (days of history shown); null = follow global HORIZON. Never persisted globally.
+      chartViewExtraDays: null,  // biggest prediction horizon seen for the selected ticker (e.g. 3Y=1095) — adds its View: link automatically.
       timer: null,
       healthRetryTimer: null,
       marketHoursTimer: null,
@@ -2513,7 +2571,7 @@
 
       // mark prediction panel loading
       document.getElementById('prediction-check-time').textContent = '…';
-      document.getElementById('prediction-meta').innerHTML = '<span class="blink">●</span> ANALYZING…';
+      document.getElementById('prediction-meta').innerHTML = '<span class="leds" title="analyzing"><i></i><i></i><i></i></span><span class="leds-label">ANALYZING…</span>';
       document.getElementById('chart-meta').textContent = 'loading…';
 
       const [analyze, series] = await Promise.all([
@@ -2554,9 +2612,10 @@
       setProb('sell', probs.SELL);
 
       const t = j.training;
+      const algo = (t && t.success && t.algorithm) || p.algorithm || 'ml';
       const tStr = t && t.success
-        ? `model trained · acc=${fmt.pct(t.test_accuracy || t.accuracy)} · n=${t.training_samples || '?'}`
-        : 'using cached model';
+        ? `ML done · ${algo} · acc=${fmt.pct(t.test_score)} · n=${t.samples || '?'}`
+        : `using cached model · ${p.algorithm || 'model'}`;
       document.getElementById('prediction-meta').textContent = tStr;
       document.getElementById('prediction-check-time').textContent = fmt.time();
 
@@ -2647,6 +2706,7 @@
       document.getElementById('lt-meta').textContent =
         `${f.horizon_days}d · ${f.data_points || '?'} bars · ${f.data_source || '?'}${warn}`;
       applyHorizonView();
+      renderChartViewLinks();   // a bigger prediction horizon (e.g. 3Y) appears here too
       if (state.lastSeries) renderChart(state.lastSeries);   // refresh [03] with target projection
     }
 
@@ -2657,6 +2717,7 @@
       if (!isLongHorizon()) {
         state.forecast = null;
         applyHorizonView();
+        renderChartViewLinks();
         return;
       }
       if (box) box.classList.remove('hidden');
@@ -2668,6 +2729,16 @@
         if (state.selected !== ticker || !isLongHorizon()) return;   // stale response
         if (!j || !j.success) throw new Error(getErrMsg(j) || 'forecast failed');
         state.forecast = j;
+        // Remember every prediction horizon seen for this ticker so the View:
+        // links grow automatically (e.g. a future 3Y option appears as 3Y).
+        try {
+          const avail = await fetch(`${API}/api/forecast/longterm/available?ticker=${encodeURIComponent(ticker)}`).then((x) => x.json()).catch(() => null);
+          const list = avail && Array.isArray(avail.horizons) ? avail.horizons : (Number(j.horizon_days) ? [Number(j.horizon_days)] : []);
+          const biggest = Math.max(0, ...list.map(Number).filter((n) => Number.isFinite(n) && n > 0));
+          if (biggest > 0 && biggest !== Number(state.chartViewExtraDays)) {
+            state.chartViewExtraDays = biggest;
+          }
+        } catch (_e) { /* available-horizons probe is best-effort */ }
         renderLongterm(j);
       } catch (e) {
         if (state.selected !== ticker) return;
@@ -2689,6 +2760,7 @@
         const map = {};
         j.forecasts.forEach(f => { if (f && f.symbol) map[f.symbol] = f; });
         state.batchForecasts = { ...(state.batchForecasts || {}), [String(state.horizon)]: map };
+        renderChartViewLinks();   // watchlist batch may carry bigger horizons (e.g. 3Y)
         renderWatchlist();
       } catch (e) {
         console.warn('[loadBatchForecasts]', e);
@@ -2702,12 +2774,87 @@
     }
 
     // Chart window follows the selected horizon: 90 pts for 1D ML, else horizon days.
-    function chartPoints() {
+    // A chart-only view override (state.chartViewDays, set by the neon links under
+    // [03]) changes just this window — global state.horizon is never touched.
+    function effectiveChartDays() {
+      const v = Number(state.chartViewDays);
+      if (Number.isFinite(v) && v >= 10) return Math.round(v);
       return isLongHorizon() ? Number(state.horizon) : 90;
+    }
+    function chartPoints() {
+      return effectiveChartDays();
     }
 
     function chartWindowLabel() {
+      if (state.chartViewDays != null && Number.isFinite(Number(state.chartViewDays))) {
+        return `${effectiveChartDays()}D · VIEW`;
+      }
       return isLongHorizon() ? `${state.horizon}D · LONG-TERM` : '90D · 1D ML';
+    }
+
+    // All view choices offered under [03]: short/10D plus every known long
+    // horizon, extended at runtime when a bigger prediction horizon (e.g. 3Y)
+    // appears for the selected ticker. Sorted ascending, de-duplicated.
+    function chartViewChoices() {
+      const base = [10, 30, 90, 180, 360];
+      LONG_HORIZONS.forEach((h) => {
+        const n = Number(h);
+        if (Number.isFinite(n) && n > 0) base.push(Math.round(n));
+      });
+      const extra = Number(state.chartViewExtraDays);
+      if (Number.isFinite(extra) && extra > 0) base.push(Math.round(extra));
+      Object.values(state.batchForecasts || {}).forEach((map) => {
+        Object.values(map || {}).forEach((f) => {
+          const n = Number(f && f.horizon_days);
+          if (Number.isFinite(n) && n > 0) base.push(Math.round(n));
+        });
+      });
+      const f = state.forecast;
+      const fn = Number(f && f.horizon_days);
+      if (Number.isFinite(fn) && fn > 0) base.push(Math.round(fn));
+      return [...new Set(base)].sort((a, b) => a - b);
+    }
+
+    function chartViewLabel(days) {
+      if (Number(days) === 360 || Number(days) === 365) return `${days}D`;
+      if (Number(days) >= 360 && Number(days) % 365 === 0) return `${Number(days) / 365}Y`;
+      return `${days}D`;
+    }
+
+    function renderChartViewLinks() {
+      const wrap = document.getElementById('chart-view-links');
+      if (!wrap) return;
+      const active = effectiveChartDays();
+      const label = document.createElement('span');
+      label.className = 'chart-view-label';
+      label.textContent = 'View:';
+      wrap.innerHTML = '';
+      wrap.appendChild(label);
+      chartViewChoices().forEach((days) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chart-view-link' + (Number(days) === Number(active) ? ' is-active' : '');
+        b.textContent = chartViewLabel(days);
+        b.dataset.days = String(days);
+        b.title = `Show last ${days} days on this chart only (global HORIZON unchanged)`;
+        b.addEventListener('click', () => setChartViewDays(days));
+        wrap.appendChild(b);
+      });
+    }
+
+    // Chart-only view: reload just the [03] series at the chosen depth.
+    // Never calls setHorizon / pushGlobalHorizon, so the global forecast
+    // horizon, watchlist outlook, analyze cycle and cron runner are unaffected.
+    // Passing null (or the currently-global depth) clears the override.
+    function setChartViewDays(days) {
+      const n = Number(days);
+      if (!Number.isFinite(n) || n < 10) {
+        state.chartViewDays = null;   // 1D behaves like the short window
+      } else {
+        state.chartViewDays = Math.round(n);
+      }
+      renderChartViewLinks();
+      loadSeries();
     }
 
     async function loadSeries(ticker = state.selected) {
@@ -2757,6 +2904,7 @@
       if (!j || !j.success || !j.series || !j.series.length) {
         document.getElementById('chart-meta').textContent = 'no data';
         if (titleEl) titleEl.textContent = `Price Series (${chartWindowLabel()})`;
+        renderChartViewLinks();
         if (state.chart) state.chart.destroy();
         state.chart = null;
         const ctx = cnv.getContext('2d');
@@ -2828,6 +2976,7 @@
 
       document.getElementById('chart-meta').textContent =
         `${j.count} pts · ${labels[0]} → ${labels[labels.length-1]} · Δ ${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}%${metaTail} · ${mode.toUpperCase()}`;
+      renderChartViewLinks();   // keep View: links + active state under the dates in sync
 
       const changeEl = document.getElementById('sel-change');
       changeEl.textContent = `${chgPct >= 0 ? '▲' : '▼'} ${chgPct.toFixed(2)}% over ${chartWindowLabel()}`;
@@ -3302,6 +3451,8 @@
       if (!['short', ...LONG_HORIZONS].includes(String(value))) return;
       const changed = state.horizon !== String(value);
       state.horizon = String(value);
+      state.chartViewDays = null;   // a real global change clears the chart-only view
+      renderChartViewLinks();
       syncHorizonSelects();
       try { localStorage.setItem(HORIZON_STORAGE_KEY, state.horizon); } catch (_e) { /* storage unavailable */ }
       pushGlobalHorizon();               // no-op when it matches the server state
@@ -3349,6 +3500,58 @@
       renderHorizonLock();
     })();
 
+    // ----------- GLOBAL ALGORITHM SWITCH (header, below HORIZON) -----------
+    // Selects the ML algorithm for train/predict/analyze (REST + MCP). The
+    // server keeps one predictor per algorithm plus per-algorithm cached model
+    // files, so switching back is instant (no retrain) when a model exists.
+    const algorithmServer = { algorithm: null };   // last known server state
+
+    function syncAlgorithmSelect(value) {
+      const sel = document.getElementById('algorithm-global-select');
+      if (sel && value && sel.value !== value) sel.value = value;
+    }
+
+    async function setAlgorithm(value) {
+      const v = String(value || '').trim();
+      if (!v) return;
+      syncAlgorithmSelect(v);
+      try {
+        const r = await fetch(`${API}/api/algorithm`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ algorithm: v }),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json().catch(() => null);
+        if (j && j.success) {
+          algorithmServer.algorithm = j.algorithm;
+          syncAlgorithmSelect(j.algorithm);
+        }
+        // Refresh everything that carries a prediction under the new algorithm.
+        loadLongtermForecast();          // detail panel (if a ticker is selected)
+        loadBatchForecasts();            // watchlist rows
+      } catch (e) {
+        console.warn('[setAlgorithm] push failed', e);
+        // Roll back to the persisted server value so the UI never lies.
+        if (algorithmServer.algorithm) syncAlgorithmSelect(algorithmServer.algorithm);
+      }
+    }
+
+    (function initAlgorithmSwitch() {
+      const sel = document.getElementById('algorithm-global-select');
+      if (!sel) return;
+      sel.addEventListener('change', () => setAlgorithm(sel.value));
+      fetch(`${API}/api/algorithm`, { cache: 'no-store' })
+        .then((r) => r.json().catch(() => null))
+        .then((j) => {
+          if (j && j.success && j.algorithm) {
+            algorithmServer.algorithm = j.algorithm;
+            syncAlgorithmSelect(j.algorithm);
+          }
+        })
+        .catch(() => { /* keep the default option */ });
+    })();
+
     // [03] trend-mode dropdown: restore saved mode, re-render chart on change.
     (function initChartTrendMode() {
       const sel = document.getElementById('chart-trend-mode');
@@ -3358,6 +3561,7 @@
       }
       sel.value = state.chartTrendMode;
       sel.addEventListener('change', () => setChartTrendMode(sel.value));
+      renderChartViewLinks();   // paint View: 10D 30D 90D 180D 360D links on boot
     })();
 
     // ----------- AUTO-REFRESH --------------------------------------------

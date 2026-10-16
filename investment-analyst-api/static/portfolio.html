@@ -1385,6 +1385,8 @@
       const buy = numeric(item && (item.buy_notional ?? item.buy), 0);
       const sell = numeric(item && (item.sell_notional ?? item.sell), 0);
       const net = numeric(item && item.net_notional, sell - buy);
+      const systemDown = Boolean(item && item.system_down);
+      const note = String((item && item.note) || '');
       return {
         ...(item || {}),
         dayLabel: String(item && (item.dayLabel || item.day_label) || ('DAY' + (index + 1))),
@@ -1393,11 +1395,13 @@
         buy_notional: buy,
         sell_notional: sell,
         net_notional: net,
-        trend: String(item && item.trend || 'FLAT'),
-        bias: String(item && item.bias || 'FLAT'),
-        strategy: String(item && item.strategy || ''),
+        trend: systemDown ? 'DOWN' : String(item && item.trend || 'FLAT'),
+        bias: systemDown ? 'SYSTEM DOWN' : String(item && item.bias || 'FLAT'),
+        strategy: systemDown && note ? note : String(item && item.strategy || ''),
         trades: numeric(item && item.trades, 0),
         has_activity: Boolean(item && item.has_activity),
+        system_down: systemDown,
+        note,
       };
     }
 

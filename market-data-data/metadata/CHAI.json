@@ -1,10 +1,10 @@
 {
   "symbol": "CHAI",
   "provider": "alpha_vantage",
-  "price_rows": 250,
-  "first_date": "2025-10-13",
-  "last_date": "2026-10-09",
-  "updated_at_utc": "2026-10-12T06:25:36.200492+00:00",
+  "price_rows": 251,
+  "first_date": "2025-10-14",
+  "last_date": "2026-10-13",
+  "updated_at_utc": "2026-10-14T06:25:35.344665+00:00",
   "history_years": 1,
   "formats": [
     "csv",

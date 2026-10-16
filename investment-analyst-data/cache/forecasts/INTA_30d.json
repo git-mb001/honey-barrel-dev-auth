@@ -1,0 +1,26 @@
+{
+  "symbol": "INTA",
+  "horizon_days": 30,
+  "last_close": 43.63,
+  "last_date": "2026-10-15",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BEARISH",
+  "trend_score": -3.72,
+  "target_mid": 40.98,
+  "target_low": 32.69,
+  "target_high": 49.27,
+  "expected_return_pct": -6.07,
+  "confidence": 0.718,
+  "indicators": {
+    "sma50": 38.99,
+    "sma200": 30.03,
+    "rsi14": 80.3,
+    "daily_volatility": 0.0347,
+    "trend_r2": 0.59
+  },
+  "data_points": 446,
+  "data_source": "yahoo_nasdaq_fallback",
+  "history_warning": null,
+  "generated_at": "2026-10-16T22:47:09.544077+00:00",
+  "cache_hit": false
+}
