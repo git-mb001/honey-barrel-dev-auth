@@ -1,0 +1,1 @@
+{"ticker": "INTC", "algorithm": "ensemble(xgboost+histgb)", "requested_algorithm": "ensemble", "features": ["Close", "Volume", "High", "Low", "RSI_14", "SMA_20", "SMA_50", "MACD", "MACD_Signal", "MACD_Diff", "BB_Position", "Daily_Return", "Volatility", "Price_Range", "Volume_Ratio"], "saved_at": "2026-10-17T00:56:03.236344"}
