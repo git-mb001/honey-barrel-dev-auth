@@ -227,10 +227,25 @@
         <div class="meta-key">Runbook</div>
         <div class="meta-value">
           <a id="runbook-link" href="/docs-browser/file/RUNBOOK_daily_investment_watchlist_report_generator.md?raw=0" target="_blank" rel="noopener noreferrer">RUNBOOK_daily_investment_watchlist_report_generator.md</a>
-          <div class="muted" style="margin-top:4px;"><code>/workspace/docs/RUNBOOK_daily_investment_watchlist_report_generator.md</code></div>
+          <div class="muted" style="margin-top:4px;"><code>/home/me/honey-barrel/honey-barrel-dev/docs/RUNBOOK_daily_investment_watchlist_report_generator.md</code></div>
           <div class="doc-hint">This document contains the full explanation of all script variables and recommended runtime presets.</div>
         </div>
       </div>
+    </section>
+
+    <section class="panel">
+      <span class="label">Strategy</span>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 260px;">KEY</th>
+            <th>VALUE</th>
+          </tr>
+        </thead>
+        <tbody id="strategy-body">
+          <tr><td class="muted" colspan="2">loading...</td></tr>
+        </tbody>
+      </table>
     </section>
 
     <section class="panel">
@@ -264,6 +279,7 @@
     const paramsBody = document.getElementById('params-body');
     const statusEl = document.getElementById('status');
     const scriptPathEl = document.getElementById('script-path');
+    const strategyBody = document.getElementById('strategy-body');
     const saveBtn = document.getElementById('save-btn');
     const reloadBtn = document.getElementById('reload-btn');
     let currentIncludeFinancialStrategy = false;
@@ -333,6 +349,12 @@
         }
 
         scriptPathEl.textContent = payload.script_path || 'unknown';
+        const strategyEnabled = Boolean(payload.include_financial_strategy);
+        const strategyFile = payload.financial_strategy_file || '—';
+        strategyBody.innerHTML = `
+          <tr><td><code>STRATEGY_ENABLED</code></td><td>${strategyEnabled ? 'true' : 'false'}</td></tr>
+          <tr><td><code>STRATEGY_FILE</code></td><td>${escapeHtml(strategyFile)}</td></tr>
+        `;
         promptInput.value = payload.prompt || '';
         currentIncludeFinancialStrategy = Boolean(payload.include_financial_strategy);
         currentFinancialStrategyFile = payload.financial_strategy_file || '';

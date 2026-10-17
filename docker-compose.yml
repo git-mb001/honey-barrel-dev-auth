@@ -5,6 +5,14 @@ name: honey-barrel-stack
 ## docker-compose.yml for the Honey Barrel project.
 ## ------------------------------------------------
 
+## GPU toggle (ENABLE_GPU=true|false in .env):
+##   true  -> docker-compose.gpu.true.yml  (nvidia device reservation for ollama)
+##   false -> docker-compose.gpu.false.yml (CPU-only stack)
+## Missing/invalid ENABLE_GPU causes compose to error on missing overlay file
+## (no silent fallback).
+include:
+  - path: ./docker-compose.gpu.${ENABLE_GPU:-false}.yml
+
 x-common-env: &common-env
   TZ: Europe/Warsaw
 
@@ -137,13 +145,8 @@ services:
       OLLAMA_MAX_LOADED_MODELS: 1
       CUDA_VISIBLE_DEVICES: "0"
       OLLAMA_BASE_URL: http://ollama:11434
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+    ## GPU device reservation lives in docker-compose.gpu.true.yml
+    ## (pulled in by the include: above when ENABLE_GPU=true in .env).
     ulimits:
       memlock:
         soft: -1

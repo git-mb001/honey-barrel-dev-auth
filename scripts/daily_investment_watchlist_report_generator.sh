@@ -80,6 +80,7 @@ for _env_key in \
   MIN_TRADE_QTY \
   QTY_STEP \
   HORIZON_DAYS \
+  MODEL_ALGORITHM \
   ANALYST_API_BASE_URL; do
   load_env_default "$_env_key"
 done
@@ -2860,6 +2861,16 @@ if [[ "$active_horizon" =~ ^[0-9]+$ ]]; then
   prefetch_horizon_forecasts "$active_horizon" >> "$run_log" 2>&1 || \
     echo "[$(date -Iseconds)] warning: horizon prefetch failed horizon_days=${active_horizon} (cycle continues)" >> "$run_log"
 fi
+
+# v2.6.0: preconfigured horizon / algorithm / strategy context for run-log post-mortem.
+model_algorithm="${MODEL_ALGORITHM:-}"
+strategy_enabled="${FINANCIAL_STRATEGY_ENABLED:-false}"
+strategy_file="$(resolve_primary_financial_strategy_filename 2>/dev/null || true)"
+{
+  echo "model_algorithm=${model_algorithm:-unset}"
+  echo "financial_strategy_enabled=${strategy_enabled}"
+  [[ -n "$strategy_file" ]] && echo "financial_strategy_file=${strategy_file}"
+} >> "$run_log"
 
 # v2.6.0: MCP process health snapshot (containers + latency as hermes sees them).
 append_mcp_preflight_snapshot "start" || true
