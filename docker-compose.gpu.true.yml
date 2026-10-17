@@ -1,0 +1,16 @@
+## ------------------------------------------------
+## (c) 2026 Honey Barrel Labs
+## GPU overlay for docker-compose.yml — included when ENABLE_GPU=true.
+## Selected via `include:` in docker-compose.yml (do not invoke with -f
+## directly; compose resolves docker-compose.gpu.${ENABLE_GPU}.yml itself).
+## ------------------------------------------------
+
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

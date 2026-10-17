@@ -1,0 +1,7 @@
+## ------------------------------------------------
+## (c) 2026 Honey Barrel Labs
+## CPU-only overlay for docker-compose.yml — included when ENABLE_GPU=false.
+## No GPU device reservation: Ollama falls back to CPU inference.
+## ------------------------------------------------
+
+services: {}
