@@ -1,0 +1,19 @@
+{
+  "order_id": "none",
+  "order_status": "hold",
+  "symbol": "GOOGL",
+  "submitted_at": "2026-10-19T15:30:04+02:00",
+  "action": "hold",
+  "executed_write": false,
+  "current_price": 343.285,
+  "final_qty": 0,
+  "target_notional": 0,
+  "confidence": 0.6,
+  "sizing_rationale": "buy signal downgraded to hold: available budget=8.32000000 below required notional; no write tool executed",
+  "execution_mode": "direct_alpaca_fallback",
+  "financial_strategy": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_file": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_files": [
+    "HTMR-Full_+_ATR‑Swing_Strategy.md"
+  ]
+}

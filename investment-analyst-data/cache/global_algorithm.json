@@ -1,4 +1,4 @@
 {
-  "algorithm": "histgb",
-  "updated_at": "2026-10-16T23:10:23.670147+00:00"
+  "algorithm": "xgboost",
+  "updated_at": "2026-10-24T20:12:19.097947+00:00"
 }

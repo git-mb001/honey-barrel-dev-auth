@@ -2,11 +2,25 @@
   "Meta Data": {
     "1. Information": "Daily Prices (open, high, low, close) and Volumes",
     "2. Symbol": "OPEN",
-    "3. Last Refreshed": "2026-10-16",
+    "3. Last Refreshed": "2026-10-20",
     "4. Output Size": "Compact",
     "5. Time Zone": "US/Eastern"
   },
   "Time Series (Daily)": {
+    "2026-10-20": {
+      "1. open": "2.0100",
+      "2. high": "2.1200",
+      "3. low": "2.0100",
+      "4. close": "2.0600",
+      "5. volume": "23676730"
+    },
+    "2026-10-19": {
+      "1. open": "2.1300",
+      "2. high": "2.1700",
+      "3. low": "2.0300",
+      "4. close": "2.0500",
+      "5. volume": "21532610"
+    },
     "2026-10-16": {
       "1. open": "2.2950",
       "2. high": "2.4000",
@@ -692,20 +706,6 @@
       "3. low": "4.8900",
       "4. close": "5.0400",
       "5. volume": "33737954"
-    },
-    "2026-05-28": {
-      "1. open": "4.6800",
-      "2. high": "5.2500",
-      "3. low": "4.5900",
-      "4. close": "5.0700",
-      "5. volume": "52074005"
-    },
-    "2026-05-27": {
-      "1. open": "4.5600",
-      "2. high": "5.0100",
-      "3. low": "4.5400",
-      "4. close": "4.7500",
-      "5. volume": "54752811"
     }
   }
 }
