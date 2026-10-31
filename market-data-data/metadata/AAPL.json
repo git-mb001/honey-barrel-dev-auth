@@ -2,9 +2,9 @@
   "symbol": "AAPL",
   "provider": "alpha_vantage",
   "price_rows": 100,
-  "first_date": "2026-05-29",
-  "last_date": "2026-10-20",
-  "updated_at_utc": "2026-10-21T06:15:36.999334+00:00",
+  "first_date": "2026-06-09",
+  "last_date": "2026-10-29",
+  "updated_at_utc": "2026-10-30T07:15:36.930954+00:00",
   "history_years": 1,
   "formats": [
     "csv",

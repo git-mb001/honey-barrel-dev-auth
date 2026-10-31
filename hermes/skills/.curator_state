@@ -1,9 +1,9 @@
 {
-  "last_report_path": "/opt/data/logs/curator/20261020-095720",
-  "last_run_at": "2026-10-20T09:57:20.476110+00:00",
-  "last_run_duration_seconds": 0.16874,
+  "last_report_path": "/opt/data/logs/curator/20261028-225220",
+  "last_run_at": "2026-10-28T22:52:20.424884+00:00",
+  "last_run_duration_seconds": 0.135321,
   "last_run_summary": "auto: no changes; llm: skipped (consolidation off)",
   "last_run_summary_shown_at": null,
   "paused": false,
-  "run_count": 12
+  "run_count": 13
 }

@@ -1,0 +1,19 @@
+{
+  "order_id": "none",
+  "order_status": "hold",
+  "symbol": "PATH",
+  "submitted_at": "2026-10-29T20:00:07+01:00",
+  "action": "hold",
+  "executed_write": false,
+  "current_price": 13.675,
+  "final_qty": 0,
+  "target_notional": 0,
+  "confidence": 0.6,
+  "sizing_rationale": "buy signal downgraded to hold: daily BUY budget exhausted (max_buy_notional_exceeded); no write tool executed",
+  "execution_mode": "direct_alpaca_fallback",
+  "financial_strategy": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_file": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_files": [
+    "HTMR-Full_+_ATR‑Swing_Strategy.md"
+  ]
+}

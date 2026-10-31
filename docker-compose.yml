@@ -131,6 +131,7 @@ services:
     container_name: ollama
     restart: unless-stopped
     environment:
+      
       <<: *common-env
       # GTX 1060 6GB: 64K num_ctx is the Hermes Agent hard minimum; 10 parallel
       # slots made KV/context-checkpoint demand explode past the container RAM
