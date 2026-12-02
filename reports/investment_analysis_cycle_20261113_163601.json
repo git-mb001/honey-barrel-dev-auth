@@ -1,0 +1,19 @@
+{
+  "order_id": "none",
+  "order_status": "hold",
+  "symbol": "PATH",
+  "submitted_at": "2026-11-13T16:10:09+01:00",
+  "action": "hold",
+  "executed_write": false,
+  "current_price": 13.035,
+  "final_qty": 0,
+  "target_notional": 0,
+  "confidence": 0.55,
+  "sizing_rationale": "sell signal downgraded to hold: no open position found for PATH; no write tool executed",
+  "execution_mode": "direct_alpaca_fallback",
+  "financial_strategy": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_file": "HTMR-Full_+_ATR‑Swing_Strategy.md",
+  "financial_strategy_files": [
+    "HTMR-Full_+_ATR‑Swing_Strategy.md"
+  ]
+}

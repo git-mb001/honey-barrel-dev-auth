@@ -2,9 +2,9 @@
   "symbol": "INTC",
   "provider": "alpha_vantage",
   "price_rows": 100,
-  "first_date": "2026-06-09",
-  "last_date": "2026-10-29",
-  "updated_at_utc": "2026-10-30T07:17:14.619431+00:00",
+  "first_date": "2026-07-13",
+  "last_date": "2026-12-01",
+  "updated_at_utc": "2026-12-02T07:17:27.957693+00:00",
   "history_years": 1,
   "formats": [
     "csv",
