@@ -11,3 +11,4 @@ python-multipart==0.0.20
 prometheus-fastapi-instrumentator==6.1.0
 prometheus_client==0.20.0
 requests==2.31.0
+email-validator==2.1.1
