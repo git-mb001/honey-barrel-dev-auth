@@ -47,13 +47,13 @@ volumes:
   # market-data storage moved to a workspace bind mount (./market-data-data)
   # so synced ticker data survives `docker compose down -v` — no volume here.
 
-  #skill_data:
-  #prometheus_data:
-  #  external: true
-  #  name: honey-barrel-stack_prometheus_data
-  #grafana_data:
-  #  external: true
-  #  name: honey-barrel-stack_grafana_data
+  skill_data:
+  prometheus_data:
+    external: true
+    name: honey-barrel-stack_prometheus_data
+  grafana_data:
+    external: true
+    name: honey-barrel-stack_grafana_data
 
 # -----------------------------------------------------------------------------
 # Services
@@ -848,182 +848,182 @@ services:
 
   # ---------- 17. Prometheus + Grafana + Node Exporter - cAdvisor + DCGM Exporter --------------------
   
-#  prometheus:
-#    image: prom/prometheus:latest
-#    container_name: prometheus
-#
-#    restart: unless-stopped
-#
-#    volumes:
-#      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-#      - prometheus_data:/prometheus
-#
-#    command:
-#      - "--config.file=/etc/prometheus/prometheus.yml"
-#      - "--storage.tsdb.path=/prometheus"
-#      - "--web.enable-lifecycle"
-#
-#    ports:
-#      - "9090:9090"
-#
-#    environment:
-#      <<: *common-env
-#
-#    networks:
-#      - backend-net
-#
-#  grafana:
-#    image: grafana/grafana:latest
-#    container_name: grafana
-#
-#    restart: unless-stopped
-#
-#    ports:
-#      - "3000:3000"
-#
-#    environment:
-#      <<: *common-env
-#      GF_SECURITY_ADMIN_USER: admin
-#      GF_SECURITY_ADMIN_PASSWORD: admin
-#      GF_USERS_ALLOW_SIGN_UP: "false"
-#
-#    volumes:
-#      - grafana_data:/var/lib/grafana
-#      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-#      - ./monitoring/dashboards:/etc/grafana/dashboards:ro
-#
-#    depends_on:
-#      - prometheus
-#
-#    networks:
-#      - backend-net
-#
-#  node-exporter:
-#    image: prom/node-exporter:latest
-#    container_name: node-exporter
-#    restart: unless-stopped
-#
-#    ports:
-#      - "9100:9100"
-#
-#    environment:
-#      <<: *common-env
-#
-#    volumes:
-#      - /proc:/host/proc:ro
-#      - /sys:/host/sys:ro
-#      - /:/rootfs:ro
-#
-#    command:
-#      - '--path.procfs=/host/proc'
-#      - '--path.sysfs=/host/sys'
-#      - '--path.rootfs=/rootfs'
-#
-#    networks:
-#      - backend-net
-#
-#  cadvisor:
-#    image: gcr.io/cadvisor/cadvisor:latest
-#    container_name: cadvisor
-#    restart: unless-stopped
-#    ports:
-#      - "8080:8080"
-#
-#    volumes:
-#      - /:/rootfs:ro
-#      - /var/run:/var/run:ro
-#      - /sys:/sys:ro
-#      - /var/lib/docker/:/var/lib/docker:ro
-#      - /dev/disk/:/dev/disk:ro
-#
-#    privileged: true
-#
-#    environment:
-#      <<: *common-env
-#
-#    networks:
-#      - backend-net 
-#
-#  dcgm-exporter:
-#    image: nvcr.io/nvidia/k8s/dcgm-exporter:latest
-#    container_name: dcgm-exporter
-#    restart: unless-stopped
-#    ports:
-#      - "9400:9400"
-#    deploy:
-#      resources:
-#        reservations:
-#          devices:
-#            - capabilities: [gpu]
-#    environment:
-#      <<: *common-env
-#      DCGM_EXPORTER_LISTEN: ":9400"
-#
-#    cap_add:
-#      - SYS_ADMIN
-#
-#    networks:
-#      - backend-net 
-#
-#
-#  hermes-exporter:
-#    build:
-#      context: ./hermes-exporter
-#    container_name: hermes-exporter
-#    restart: unless-stopped
-#    ports:
-#      - "9105:9105"
-#    depends_on:
-#      - hermes
-#
-#    environment:
-#      <<: *common-env
-#
-#    networks:
-#      - backend-net
-#
-#  ollama-exporter:
-#    build:
-#      context: ./monitoring/ollama-exporter
-#    container_name: ollama-exporter
-#    restart: unless-stopped
-#
-#    ports:
-#      - "9110:9110"
-#
-#    environment:
-#      <<: *common-env
-#      OLLAMA_BASE_URL: "http://${OLLAMA_BASE_IP}:11434"
-#      EXPORTER_PORT: "9110"
-#      SCRAPE_INTERVAL: "15"
-#
-#    extra_hosts:
-#      - "${OLLAMA_BASE_IP}:host-gateway"
-#
-#    networks:
-#      - backend-net
-#
-#  alpaca-exporter:
-#    build:
-#      context: ./monitoring/alpaca-exporter
-#    container_name: alpaca-exporter
-#    restart: unless-stopped
-#
-#    ports:
-#      - "9111:9111"
-#
-#    environment:
-#      <<: *common-env
-#      ANALYST_URL: "http://investment-analyst-api:8001"
-#      EXPORTER_PORT: "9111"
-#      SCRAPE_INTERVAL: "20"
-#
-#    depends_on:
-#      - investment-analyst-api
-#
-#    networks:
-#      - backend-net
-#
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+
+    restart: unless-stopped
+
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+
+    ports:
+      - "9090:9090"
+
+    environment:
+      <<: *common-env
+
+    networks:
+      - backend-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+
+    restart: unless-stopped
+
+    ports:
+      - "3000:3000"
+
+    environment:
+      <<: *common-env
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/etc/grafana/dashboards:ro
+
+    depends_on:
+      - prometheus
+
+    networks:
+      - backend-net
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    restart: unless-stopped
+
+    ports:
+      - "9100:9100"
+
+    environment:
+      <<: *common-env
+
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--path.rootfs=/rootfs'
+
+    networks:
+      - backend-net
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    container_name: cadvisor
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+
+    privileged: true
+
+    environment:
+      <<: *common-env
+
+    networks:
+      - backend-net 
+
+  dcgm-exporter:
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:latest
+    container_name: dcgm-exporter
+    restart: unless-stopped
+    ports:
+      - "9400:9400"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: [gpu]
+    environment:
+      <<: *common-env
+      DCGM_EXPORTER_LISTEN: ":9400"
+
+    cap_add:
+      - SYS_ADMIN
+
+    networks:
+      - backend-net 
+
+
+  hermes-exporter:
+    build:
+      context: ./hermes-exporter
+    container_name: hermes-exporter
+    restart: unless-stopped
+    ports:
+      - "9105:9105"
+    depends_on:
+      - hermes
+
+    environment:
+      <<: *common-env
+
+    networks:
+      - backend-net
+
+  ollama-exporter:
+    build:
+      context: ./monitoring/ollama-exporter
+    container_name: ollama-exporter
+    restart: unless-stopped
+
+    ports:
+      - "9110:9110"
+
+    environment:
+      <<: *common-env
+      OLLAMA_BASE_URL: "http://${OLLAMA_BASE_IP}:11434"
+      EXPORTER_PORT: "9110"
+      SCRAPE_INTERVAL: "15"
+
+    extra_hosts:
+      - "${OLLAMA_BASE_IP}:host-gateway"
+
+    networks:
+      - backend-net
+
+  alpaca-exporter:
+    build:
+      context: ./monitoring/alpaca-exporter
+    container_name: alpaca-exporter
+    restart: unless-stopped
+
+    ports:
+      - "9111:9111"
+
+    environment:
+      <<: *common-env
+      ANALYST_URL: "http://investment-analyst-api:8001"
+      EXPORTER_PORT: "9111"
+      SCRAPE_INTERVAL: "20"
+
+    depends_on:
+      - investment-analyst-api
+
+    networks:
+      - backend-net
+
 # ---------- 2a. Ollama loopback proxy ---------------------------------------
 # Linux fallback: if host Ollama listens only on 127.0.0.1:11434, containers
 # cannot reach it directly. This host-network proxy exposes host:11435 and
@@ -1096,4 +1096,5 @@ services:
     cap_drop:
       - ALL
 
-
+# END
+# (c) 2026 Honey Barrey Labs

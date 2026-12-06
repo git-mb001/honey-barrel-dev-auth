@@ -1,6 +1,6 @@
-cycle_count=4690
-last_status='success'
-last_run_at='2026-11-17T21:30:05+01:00'
-last_exit_code='0'
-last_json_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20261117_215604.json'
-last_md_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20261117_215604.md'
+cycle_count=5264
+last_status='failed'
+last_run_at='2026-12-04T21:45:04+01:00'
+last_exit_code='2'
+last_json_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20261202_215556.json'
+last_md_report='/home/me/honey-barrel/honey-barrel-dev/reports/investment_analysis_cycle_20261202_215556.md'

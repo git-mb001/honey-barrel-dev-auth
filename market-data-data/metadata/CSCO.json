@@ -2,9 +2,9 @@
   "symbol": "CSCO",
   "provider": "alpha_vantage",
   "price_rows": 100,
-  "first_date": "2026-07-13",
-  "last_date": "2026-12-01",
-  "updated_at_utc": "2026-12-02T07:21:33.187023+00:00",
+  "first_date": "2026-07-16",
+  "last_date": "2026-12-04",
+  "updated_at_utc": "2026-12-06T07:21:32.216540+00:00",
   "history_years": 1,
   "formats": [
     "csv",

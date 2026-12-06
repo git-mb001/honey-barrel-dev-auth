@@ -1,0 +1,26 @@
+{
+  "symbol": "ESCA",
+  "horizon_days": 90,
+  "last_close": 21.49,
+  "last_date": "2026-12-04",
+  "method": "ensemble_trend (log-drift + SMA50/200 + RSI)",
+  "trend": "BULLISH",
+  "trend_score": 4.22,
+  "target_mid": 23.7,
+  "target_low": 18.31,
+  "target_high": 29.09,
+  "expected_return_pct": 10.29,
+  "confidence": 0.742,
+  "indicators": {
+    "sma50": 20.01,
+    "sma200": 18.98,
+    "rsi14": 55.5,
+    "daily_volatility": 0.0264,
+    "trend_r2": 0.566
+  },
+  "data_points": 449,
+  "data_source": "yahoo_nasdaq_fallback",
+  "history_warning": null,
+  "generated_at": "2026-12-05T22:20:12.995267+00:00",
+  "cache_hit": false
+}
