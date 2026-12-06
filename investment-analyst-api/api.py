@@ -20,7 +20,7 @@ import requests
 import json
 from urllib.parse import quote, unquote, parse_qs, urlparse
 
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Depends, Security, status
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Header, Depends, Security, status
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -342,6 +342,42 @@ def auth_me(current_user: dict = Depends(require_user)):
         is_active=bool(current_user["is_active"]),
     )
 
+
+# ---------------------------------------------------------------------------
+# ForwardAuth endpoint for Traefik
+# ---------------------------------------------------------------------------
+@app.get("/auth/verify", tags=["auth"])
+def auth_verify(
+    authorization: Optional[str] = Header(None),
+):
+    """ForwardAuth endpoint for Traefik.
+
+    Traefik calls this before forwarding requests to protected backends.
+    Returns 200 (with X-User-* headers) if token is valid, 401 otherwise.
+    Traefik forwards the X-User-* headers to the upstream service.
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+    token = authorization.split(" ", 1)[1]
+    payload = decode_access_token(token)
+    if payload is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, ValueError, TypeError):
+        raise HTTPException(status_code=401, detail="Invalid token payload")
+    mgr = WatchListManager(user_id=user_id)
+    user = mgr.get_user_by_id(user_id)
+    if user is None or not user.get("is_active"):
+        raise HTTPException(status_code=401, detail="User not found or inactive")
+    # Return 200; Traefik reads X-User-* headers from this response
+    return {
+        "user_id": user_id,
+        "username": user["username"],
+        "role": user["role"],
+    }
+
+# Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
 # Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
 # Same shape as mcp-toolbox / workspace-mcp / alpaca-mcp so Hermes registers
 
