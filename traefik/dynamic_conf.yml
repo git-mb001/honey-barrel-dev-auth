@@ -1,26 +1,36 @@
 http:
+  routers:
+    # --- Public routes (no auth required) ---
+    analyst-api-login:
+      rule: "PathPrefix(`/auth/login`) || PathPrefix(`/auth/register`)"
+      entrypoints:
+        - websecure
+        - web
+      service: analyst-api
+      priority: 10
+
+    # --- All other routes require central auth (ForwardAuth) ---
+    analyst-api:
+      rule: "PathPrefix(`/`)"
+      entrypoints:
+        - websecure
+        - web
+      service: analyst-api
+      middlewares:
+        - auth-forward
+      priority: 1
+
+  services:
+    analyst-api:
+      loadBalancer:
+        servers:
+          - url: "http://investment-analyst-api:8001"
+
   middlewares:
     auth-forward:
       forwardAuth:
-        address: http://investment-analyst-api:8001/auth/verify
-        trustForwardHeader: true
+        address: "http://investment-analyst-api:8001/auth/verify"
         authResponseHeaders:
           - "X-User-Id"
           - "X-User-Role"
           - "X-Username"
-
-  # Optional: dashboard for admins (exposed on /dashboard, protected by auth)
-  routers:
-    traefik-dashboard:
-      rule: "PathPrefix(`/dashboard`) || PathPrefix(`/api`)"
-      entrypoints:
-        - websecure
-      service: traefik-internal-api
-      middlewares:
-        - auth-forward
-
-  services:
-    traefik-internal-api:
-      loadBalancer:
-        servers:
-          - url: "http://traefik:8080"

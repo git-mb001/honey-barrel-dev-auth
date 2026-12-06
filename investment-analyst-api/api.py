@@ -370,12 +370,18 @@ def auth_verify(
     user = mgr.get_user_by_id(user_id)
     if user is None or not user.get("is_active"):
         raise HTTPException(status_code=401, detail="User not found or inactive")
-    # Return 200; Traefik reads X-User-* headers from this response
-    return {
-        "user_id": user_id,
-        "username": user["username"],
-        "role": user["role"],
-    }
+    # Return 200 with X-User-* headers for Traefik to forward to upstream
+    return Response(
+        content='{"user_id":%d,"username":"%s","role":"%s"}' % (
+            user_id, user["username"], user["role"]
+        ),
+        media_type="application/json",
+        headers={
+            "X-User-Id": str(user_id),
+            "X-User-Role": user["role"],
+            "X-Username": user["username"],
+        },
+    )
 
 # Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
 # Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
