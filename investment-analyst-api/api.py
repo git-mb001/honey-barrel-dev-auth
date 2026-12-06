@@ -20,13 +20,19 @@ import requests
 import json
 from urllib.parse import quote, unquote, parse_qs, urlparse
 
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Depends, Security, status
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from config import DEMO_MODE, MODEL_ALGORITHM
+import base64
+import hashlib
+import hmac
+import time as _time
+
+from config import DEMO_MODE, MODEL_ALGORITHM, WATCHLIST_DB
 from data_fetcher import DataFetcher
 from mcp import attach_mcp
 from ml_model import DEFAULT_ALGORITHM, SUPPORTED_ALGORITHMS, StockPredictor, normalize_algorithm
@@ -35,6 +41,167 @@ from live_watchlist import build_html_page, build_snapshot, load_company_names
 
 APP_VERSION = os.getenv("UI_VERSION", "v0.1.93 (BETA)").strip() or "v0.1.2 (BETA)"
 
+# ---------------------------------------------------------------------------
+# Auth configuration
+# ---------------------------------------------------------------------------
+JWT_SECRET = os.getenv("JWT_SECRET_KEY", "dev-secret-change-me-in-production")
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRE_SECONDS = int(os.getenv("JWT_EXPIRE_SECONDS", "86400"))  # 24 h
+
+security = HTTPBearer(auto_error=False)
+
+# PBDKF2 for password hashing (stdlib only, no bcrypt dependency)
+_PBKDF2_ITERATIONS = 200_000
+
+
+def _hash_password(password: str) -> str:
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+    return base64.b64encode(salt + dk).decode("ascii")
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        raw = base64.b64decode(stored)
+        salt, dk = raw[:16], raw[16:]
+        expected = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, _PBKDF2_ITERATIONS)
+        return hmac.compare_digest(dk, expected)
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# JWT helpers (stdlib implementation, no PyJWT dependency)
+# ---------------------------------------------------------------------------
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(data: str) -> bytes:
+    padding = "=" * (-len(data) % 4)
+    return base64.urlsafe_b64decode(data + padding)
+
+
+def make_access_token(user_id: int, username: str, role: str = "user") -> str:
+    header = _b64url(b'{"alg":"HS256","typ":"JWT"}')
+    now = int(_time.time())
+    payload = {
+        "sub": str(user_id),
+        "username": username,
+        "role": role,
+        "iat": now,
+        "exp": now + JWT_EXPIRE_SECONDS,
+    }
+    payload_b = _b64url(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    signing_input = f"{header}.{payload_b}".encode("ascii")
+    sig = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    return f"{signing_input.decode('ascii')}.{_b64url(sig)}"
+
+
+def decode_access_token(token: str) -> Optional[dict]:
+    try:
+        parts = token.split(".")
+        if len(parts) != 3:
+            return None
+        signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
+        sig = _b64url_decode(parts[2])
+        expected = hmac.new(JWT_SECRET.encode("utf-8"), signing_input, hashlib.sha256).digest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        payload = json.loads(_b64url_decode(parts[1]).decode("utf-8"))
+        if payload.get("exp", 0) < _time.time():
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+async def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
+) -> Optional[dict]:
+    """Extract user from JWT; returns None when no token is provided."""
+    if credentials is None:
+        return None
+    payload = decode_access_token(credentials.credentials)
+    if payload is None:
+        return None
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    mgr = WatchListManager(user_id=user_id)
+    user = mgr.get_user_by_id(user_id)
+    if user is None or not user.get("is_active"):
+        return None
+    return user
+
+
+async def require_user(
+    current_user: Optional[dict] = Depends(get_current_user),
+) -> dict:
+    """Require an authenticated user; raises 401 otherwise."""
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return current_user
+
+
+# ---------------------------------------------------------------------------
+# Pydantic models (auth + preferences + watchlist)
+# ---------------------------------------------------------------------------
+class UserRegister(BaseModel):
+    username: str
+    email: EmailStr
+    password: str
+    role: str = "user"
+
+
+class UserLogin(BaseModel):
+    username: str
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user_id: int
+    username: str
+    role: str
+
+
+class UserMe(BaseModel):
+    id: int
+    username: str
+    email: str
+    role: str
+    is_active: bool
+
+
+class PreferenceUpdate(BaseModel):
+    theme: Optional[str] = None
+    default_algorithm: Optional[str] = None
+    default_horizon: Optional[str] = None
+    email_alerts: Optional[int] = None
+    telegram_alerts: Optional[int] = None
+    auto_refresh_seconds: Optional[int] = None
+    language: Optional[str] = None
+
+
+class WatchlistItemRequest(BaseModel):
+    ticker: str
+    name: Optional[str] = None
+    notes: Optional[str] = ""
+    watchlist_name: Optional[str] = None
+
+
+class WatchlistCreate(BaseModel):
+    name: str
+
+
+class WatchlistItemOut(BaseModel):
+    ticker: str
+    name: Optional[str] = None
+    notes: Optional[str] = None
+    added_at: Optional[str] = None
 app = FastAPI(
     title="Investment Analyst API",
     description="Stock analysis with ML predictions",
@@ -52,6 +219,49 @@ async def no_cache_ui_responses(request, call_next):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
+
+
+@app.middleware("http")
+async def jwt_required_for_api(request, call_next):
+    """Require a valid JWT for /api/* endpoints (except metrics/docs/openapi).
+
+    /auth/*, /ui/*, /mcp and static files are exempt so that login, UI and
+    MCP server-to-server calls keep working.
+    """
+    path = request.url.path
+    if path.startswith("/api/") and not path in (
+        "/api/metrics",
+        "/api/openapi.json",
+        "/api/docs",
+        "/api/docs/oauth2-redirect",
+    ):
+        # Also exempt sub-paths under /api that are public
+        public_prefixes = ("/api/cronlogs",)  # legacy public endpoint
+        if not any(path.startswith(p) for p in public_prefixes):
+            auth = request.headers.get("authorization")
+            if not auth or not auth.startswith("Bearer "):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Authentication required"},
+                )
+            token = auth.split(" ", 1)[1]
+            payload = decode_access_token(token)
+            if payload is None:
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid or expired token"},
+                )
+            # Attach user_id to request state for downstream endpoints
+            try:
+                request.state.user_id = int(payload["sub"])
+            except (KeyError, ValueError, TypeError):
+                return JSONResponse(
+                    status_code=401,
+                    content={"detail": "Invalid token payload"},
+                )
+    response = await call_next(request)
+    return response
+
 
 # Initialize services
 data_fetcher = DataFetcher()
@@ -76,9 +286,130 @@ predictor = StockPredictor(algorithm=normalize_algorithm(MODEL_ALGORITHM))
 _predictors[predictor.algorithm] = predictor
 watchlist_mgr = WatchListManager()
 
+# ---------------------------------------------------------------------------
+# Auth endpoints
+# ---------------------------------------------------------------------------
+@app.post("/auth/register", tags=["auth"])
+def auth_register(payload: UserRegister):
+    mgr = WatchListManager()
+    if mgr.get_user_by_username(payload.username):
+        raise HTTPException(status_code=400, detail="Username already registered")
+    if mgr.get_user_by_username(payload.email):
+        # email uniqueness is checked at DB level; give a friendly message
+        pass
+    result = mgr.create_user(
+        username=payload.username,
+        email=payload.email,
+        password_hash=_hash_password(payload.password),
+        role=payload.role,
+    )
+    if not result["success"]:
+        raise HTTPException(status_code=400, detail=result["error"])
+    user = mgr.get_user_by_username(payload.username)
+    token = make_access_token(user["id"], user["username"], user["role"])
+    return Token(
+        access_token=token,
+        user_id=user["id"],
+        username=user["username"],
+        role=user["role"],
+    )
+
+
+@app.post("/auth/login", tags=["auth"])
+def auth_login(payload: UserLogin):
+    mgr = WatchListManager()
+    user = mgr.get_user_by_username(payload.username)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not _verify_password(payload.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = make_access_token(user["id"], user["username"], user["role"])
+    return Token(
+        access_token=token,
+        user_id=user["id"],
+        username=user["username"],
+        role=user["role"],
+    )
+
+
+@app.get("/auth/me", response_model=UserMe, tags=["auth"])
+def auth_me(current_user: dict = Depends(require_user)):
+    return UserMe(
+        id=current_user["id"],
+        username=current_user["username"],
+        email=current_user["email"],
+        role=current_user["role"],
+        is_active=bool(current_user["is_active"]),
+    )
+
 # Mount the MCP server (GET /mcp SSE + POST /mcp JSON-RPC 2.0).
 # Same shape as mcp-toolbox / workspace-mcp / alpaca-mcp so Hermes registers
+
+# ---------------------------------------------------------------------------
+# Watchlist endpoints (per-user, require auth)
+# ---------------------------------------------------------------------------
+@app.get("/auth/watchlists", tags=["auth", "watchlist"])
+def auth_list_watchlists(current_user: dict = Depends(require_user)):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.list_watchlists(current_user["id"])
+
+
+@app.post("/auth/watchlists", tags=["auth", "watchlist"])
+def auth_create_watchlist(
+    payload: WatchlistCreate, current_user: dict = Depends(require_user)
+):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.create_watchlist(current_user["id"], payload.name)
+
+
+@app.get("/auth/watchlist", tags=["auth", "watchlist"])
+def auth_get_watchlist(
+    watchlist_name: Optional[str] = None,
+    current_user: dict = Depends(require_user),
+):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.get_watchlist(watchlist_name)
+
+
+@app.post("/auth/watchlist", tags=["auth", "watchlist"])
+def auth_add_stock(
+    payload: WatchlistItemRequest, current_user: dict = Depends(require_user)
+):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.add_stock(
+        ticker=payload.ticker,
+        name=payload.name,
+        notes=payload.notes or "",
+        watchlist_name=payload.watchlist_name,
+    )
+
+
+@app.delete("/auth/watchlist/{ticker}", tags=["auth", "watchlist"])
+def auth_remove_stock(
+    ticker: str,
+    watchlist_name: Optional[str] = None,
+    current_user: dict = Depends(require_user),
+):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.remove_stock(ticker=ticker, watchlist_name=watchlist_name)
 # it via `hermes mcp add analyst --url http://investment-analyst-api:8001/mcp`.
+
+# ---------------------------------------------------------------------------
+# Preferences endpoints (per-user, require auth)
+# ---------------------------------------------------------------------------
+@app.get("/auth/preferences", tags=["auth", "preferences"])
+def auth_get_preferences(current_user: dict = Depends(require_user)):
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.get_preferences(current_user["id"])
+
+
+@app.put("/auth/preferences", tags=["auth", "preferences"])
+def auth_update_preferences(
+    payload: PreferenceUpdate, current_user: dict = Depends(require_user)
+):
+    mgr = WatchListManager(user_id=current_user["id"])
+    prefs = {k: v for k, v in payload.model_dump().items() if v is not None}
+    return mgr.update_preferences(current_user["id"], prefs)
 attach_mcp(
     app,
     data_fetcher=data_fetcher,
