@@ -315,6 +315,96 @@ def auth_register(payload: UserRegister):
     )
 
 
+@app.get("/auth/register", tags=["auth"], response_class=HTMLResponse)
+def auth_register_page():
+    """Strona rejestracji (HTML formularz)."""
+    return HTMLResponse(content="""
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Honey Barrel — Rejestracja</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #07090c; color: #d7dde4; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .card { background: #0d1117; border: 1px solid #1f2630; padding: 40px; border-radius: 12px; width: 100%; max-width: 400px; }
+  h2 { color: #ffb000; margin-bottom: 24px; text-align: center; font-size: 24px; }
+  .form-group { margin-bottom: 16px; }
+  label { display: block; margin-bottom: 6px; font-size: 14px; color: #8b949e; }
+  input { width: 100%; padding: 10px 12px; background: #07090c; border: 1px solid #30363d; border-radius: 6px; color: #d7dde4; font-size: 14px; }
+  input:focus { outline: none; border-color: #ffb000; }
+  button { width: 100%; padding: 10px; background: #ffb000; color: #000; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 8px; }
+  button:hover { background: #e0a000; }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .msg { margin-top: 16px; font-size: 14px; text-align: center; }
+  .error { color: #ff4d4d; }
+  .success { color: #00ff7f; }
+  .link { margin-top: 20px; text-align: center; font-size: 14px; }
+  .link a { color: #00bcd4; text-decoration: none; }
+  .link a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>Rejestracja — Honey Barrel</h2>
+    <form id="regForm">
+      <div class="form-group">
+        <label>Nazwa użytkownika</label>
+        <input type="text" id="username" placeholder="np. jan_kowalski" required>
+      </div>
+      <div class="form-group">
+        <label>E-mail</label>
+        <input type="email" id="email" placeholder="jan@example.com" required>
+      </div>
+      <div class="form-group">
+        <label>Hasło</label>
+        <input type="password" id="password" placeholder="••••••••" required>
+      </div>
+      <button type="submit" id="regBtn">Zarejestruj</button>
+      <div id="regMsg" class="msg"></div>
+    </form>
+    <div class="link">Masz już konto? <a href="/auth/login">Zaloguj się</a></div>
+  </div>
+<script>
+  document.getElementById('regForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('regBtn');
+    const msg = document.getElementById('regMsg');
+    btn.disabled = true;
+    msg.textContent = '';
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          username: document.getElementById('username').value,
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        msg.className = 'msg success';
+        msg.textContent = 'Konto utworzone! Przekierowywanie do logowania...';
+        setTimeout(() => { window.location.href = '/auth/login'; }, 1500);
+      } else {
+        msg.className = 'msg error';
+        msg.textContent = data.detail || 'Błąd rejestracji';
+      }
+    } catch (err) {
+      msg.className = 'msg error';
+      msg.textContent = 'Błąd połączenia z serwerem';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
+""")
+
+
 @app.post("/auth/login", tags=["auth"])
 def auth_login(payload: UserLogin):
     mgr = WatchListManager()
@@ -330,6 +420,93 @@ def auth_login(payload: UserLogin):
         username=user["username"],
         role=user["role"],
     )
+
+
+@app.get("/auth/login", tags=["auth"], response_class=HTMLResponse)
+def auth_login_page():
+    """Strona logowania (HTML formularz)."""
+    return HTMLResponse(content="""
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Honey Barrel — Logowanie</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #07090c; color: #d7dde4; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .card { background: #0d1117; border: 1px solid #1f2630; padding: 40px; border-radius: 12px; width: 100%; max-width: 400px; }
+  h2 { color: #ffb000; margin-bottom: 24px; text-align: center; font-size: 24px; }
+  .form-group { margin-bottom: 16px; }
+  label { display: block; margin-bottom: 6px; font-size: 14px; color: #8b949e; }
+  input { width: 100%; padding: 10px 12px; background: #07090c; border: 1px solid #30363d; border-radius: 6px; color: #d7dde4; font-size: 14px; }
+  input:focus { outline: none; border-color: #ffb000; }
+  button { width: 100%; padding: 10px; background: #ffb000; color: #000; border: none; border-radius: 6px; font-size: 16px; font-weight: 600; cursor: pointer; margin-top: 8px; }
+  button:hover { background: #e0a000; }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .msg { margin-top: 16px; font-size: 14px; text-align: center; }
+  .error { color: #ff4d4d; }
+  .success { color: #00ff7f; }
+  .link { margin-top: 20px; text-align: center; font-size: 14px; }
+  .link a { color: #00bcd4; text-decoration: none; }
+  .link a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>Logowanie — Honey Barrel</h2>
+    <form id="loginForm">
+      <div class="form-group">
+        <label>Nazwa użytkownika</label>
+        <input type="text" id="username" placeholder="np. jan_kowalski" required>
+      </div>
+      <div class="form-group">
+        <label>Hasło</label>
+        <input type="password" id="password" placeholder="••••••••" required>
+      </div>
+      <button type="submit" id="loginBtn">Zaloguj się</button>
+      <div id="loginMsg" class="msg"></div>
+    </form>
+    <div class="link">Nie masz konta? <a href="/auth/register">Zarejestruj się</a></div>
+  </div>
+<script>
+  document.getElementById('loginForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('loginBtn');
+    const msg = document.getElementById('loginMsg');
+    btn.disabled = true;
+    msg.textContent = '';
+    try {
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          username: document.getElementById('username').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        localStorage.setItem('hb_token', data.access_token);
+        localStorage.setItem('hb_user', data.username);
+        msg.className = 'msg success';
+        msg.textContent = 'Zalogowano! Przekierowywanie...';
+        setTimeout(() => { window.location.href = '/ui/'; }, 1500);
+      } else {
+        msg.className = 'msg error';
+        msg.textContent = data.detail || 'Błąd logowania';
+      }
+    } catch (err) {
+      msg.className = 'msg error';
+      msg.textContent = 'Błąd połączenia z serwerem';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
+""")
 
 
 @app.get("/auth/me", response_model=UserMe, tags=["auth"])
