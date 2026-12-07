@@ -387,7 +387,7 @@ def auth_register_page():
       if (res.ok) {
         msg.className = 'msg success';
         msg.textContent = 'Konto utworzone! Przekierowywanie do logowania...';
-        setTimeout(() => { window.location.href = '/auth/login'; }, 1500);
+        setTimeout(() => { window.location.href = '/ui/; }, 1500);
       } else {
         msg.className = 'msg error';
         msg.textContent = data.detail || 'Błąd rejestracji';
