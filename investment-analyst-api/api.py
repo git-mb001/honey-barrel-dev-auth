@@ -20,7 +20,7 @@ import requests
 import json
 from urllib.parse import quote, unquote, parse_qs, urlparse
 
-from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Header, Depends, Security, status
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Header, Depends, Security, status, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -117,9 +117,22 @@ def decode_access_token(token: str) -> Optional[dict]:
 
 
 async def get_current_user(
+    request: Request = Depends(Request),
+
     credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
 ) -> Optional[dict]:
     """Extract user from JWT; returns None when no token is provided."""
+    # Check cookie first, then header
+    cookie_token = request.cookies.get("access_token") if request else None
+    if cookie_token:
+        payload = decode_access_token(cookie_token)
+        if payload and payload.get("sub"):
+            try:
+                user_id = int(payload["sub"])
+                mgr = WatchListManager(user_id=user_id)
+                user = mgr.get_user_by_id(user_id)
+                if user and user.get("is_active"):
+                    return user
     if credentials is None:
         return None
     payload = decode_access_token(credentials.credentials)
@@ -414,12 +427,9 @@ def auth_login(payload: UserLogin):
     if not _verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = make_access_token(user["id"], user["username"], user["role"])
-    return Token(
-        access_token=token,
-        user_id=user["id"],
-        username=user["username"],
-        role=user["role"],
-    )
+    response = RedirectResponse(url="/ui/", status_code=302)
+    response.set_cookie(key="access_token", value=token, httponly=False, path="/", samesite="lax")
+    return response
 
 
 @app.get("/auth/login", tags=["auth"], response_class=HTMLResponse)
@@ -525,6 +535,7 @@ def auth_me(current_user: dict = Depends(require_user)):
 # ---------------------------------------------------------------------------
 @app.get("/auth/verify", tags=["auth"])
 def auth_verify(
+    request: Request,
     authorization: Optional[str] = Header(None),
 ):
     """ForwardAuth endpoint for Traefik.
@@ -533,9 +544,15 @@ def auth_verify(
     Returns 200 (with X-User-* headers) if token is valid, 401 otherwise.
     Traefik forwards the X-User-* headers to the upstream service.
     """
-    if not authorization or not authorization.startswith("Bearer "):
+    token = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ", 1)[1]
+    else:
+        # Fallback: check cookie (set during browser login)
+        token = request.cookies.get("access_token")
+
+    if not token:
         raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
-    token = authorization.split(" ", 1)[1]
     payload = decode_access_token(token)
     if payload is None:
         raise HTTPException(status_code=401, detail="Invalid or expired token")

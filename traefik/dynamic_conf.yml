@@ -9,6 +9,14 @@ http:
       service: analyst-api
       priority: 10
 
+    analyst-api-ui:
+      rule: "PathPrefix(`/ui/`)"
+      entrypoints:
+        - websecure
+        - web
+      service: analyst-api
+      priority: 10
+
     # --- All other routes require central auth (ForwardAuth) ---
     analyst-api:
       rule: "PathPrefix(`/`)"
