@@ -910,6 +910,7 @@
         <div class="menu-section-title">INFRASTRUCTURE</div>
         <div class="menu-link-list">
           <a class="menu-link" href="/ui/settings.html" data-embed-src="/ui/settings.html" data-embed-title="SETTINGS" data-testid="menu-link-settings">SETTINGS</a>
+          <a class="menu-link" href="/ui/settings.html" data-embed-src="/ui/settings.html" data-embed-title="USER PREFERENCES" data-testid="menu-link-user-preferences">USER PREFERENCES</a>
           <a class="menu-link" href="/ui/docker-status.html" data-embed-src="/ui/docker-status.html" data-embed-title="DOCKER STATUS" data-testid="quick-link-docker-status">DOCKER STATUS</a>
           <a class="menu-link" href="/reports/crontabs" data-embed-src="/reports/crontabs" data-embed-title="CRONTABS" data-testid="quick-link-crontabs">CRONTABS</a>
           <a class="menu-link" href="/ui/crontabs-status.html" data-embed-src="/ui/crontabs-status.html" data-embed-title="SYSTEM STATUS" data-testid="quick-link-crontabs-status">SYSTEM STATUS</a>
@@ -976,48 +977,6 @@
         <div class="flex items-center gap-2">
           <button class="btn text-xs" id="analyze-selected-btn" data-testid="analyze-selected-button" disabled>⟳ ANALIZE-SELECTED</button>
           <button class="btn text-xs" id="analyze-all-btn" data-testid="analyze-all-button">⟳ ANALYZE-ALL</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ---------- ALPACA API CREDENTIALS ---------- -->
-    <section class="col-span-12 xl:col-span-3 panel flex flex-col relative scanline" data-testid="alpaca-panel">
-      <div class="panel-h flex justify-between items-center">
-        <span class="accent">[02]</span>
-        <span class="muted uppercase tracking-widest">Alpaca API</span>
-        <span class="muted text-xs" id="alpaca-status-badge" data-testid="alpaca-status-badge">—</span>
-      </div>
-      <div class="p-3 space-y-3">
-        <div class="form-group">
-          <label class="block text-xs mb-1">API Key ID</label>
-          <input
-            type="text"
-            id="alpaca-api-key-id"
-            placeholder="PK............"
-            class="w-full px-2 py-1 bg-[#07090c] border border-[#30363d] rounded text-[#d7dde4] text-xs focus:border-[#ffb000]"
-            data-testid="alpaca-api-key-id"
-          />
-        </div>
-        <div class="form-group">
-          <label class="block text-xs mb-1">Secret Key</label>
-          <input
-            type="password"
-            id="alpaca-secret-key"
-            placeholder="••••••••••••••••"
-            class="w-full px-2 py-1 bg-[#07090c] border border-[#30363d] rounded text-[#d7dde4] text-xs focus:border-[#ffb000]"
-            data-testid="alpaca-secret-key"
-          />
-        </div>
-        <button
-          id="alpaca-save-btn"
-          class="w-full px-3 py-1.5 bg-[#ffb000] text-[#000] rounded text-xs font-semibold hover:bg-[#e0a000] disabled:opacity-60"
-          data-testid="alpaca-save-btn"
-        >
-          Zapisz klucze
-        </button>
-        <div id="alpaca-msg" class="msg text-xs text-center hidden"></div>
-        <div id="alpaca-info" class="text-xs text-[#6a7480] text-center">
-          Klucze są przechowywane w bazie danych dla Twojego konta.
         </div>
       </div>
     </section>
@@ -1179,6 +1138,25 @@
     const RETRAIN_CYCLES_STORAGE_KEY = 'nibbles_retrain_cycles';
 
     const API = '';                // same-origin
+    // --- Single sign-on: attach the JWT (stored in localStorage at login) to
+    // every /api/* request so embedded UI pages stay authenticated after one login.
+    (function installAuthFetchInterceptor() {
+      const _origFetch = window.fetch;
+      window.fetch = async (input, init = {}) => {
+        const url = String(input);
+        const origin = location.origin;
+        const isApi = url.startsWith("/api/") || url.startsWith(origin + "/api/");
+        const token = localStorage.getItem("hb_token");
+        if (isApi && token) {
+          init.headers = Object.assign({}, init.headers || {}, {
+            Authorization: "Bearer " + token,
+          });
+          init.credentials = "same-origin";
+        }
+        return _origFetch(input, init);
+      };
+    })();
+
     const fmt = {
       num: (v, d=2) => v == null || isNaN(v) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }),
       pct: (v) => v == null || isNaN(v) ? '—' : (Number(v) * 100).toFixed(1) + '%',
@@ -3664,76 +3642,6 @@
       document.getElementById('auto-refresh').checked = true;
       startAutoRefresh();
 
-      // ----------- ALPACA API CREDENTIALS --------------------------------
-      (async function initAlpaca() {
-        const keyInput = document.getElementById('alpaca-api-key-id');
-        const secretInput = document.getElementById('alpaca-secret-key');
-        const saveBtn = document.getElementById('alpaca-save-btn');
-        const msgEl = document.getElementById('alpaca-msg');
-        const badgeEl = document.getElementById('alpaca-status-badge');
-
-        function showMsg(text, isError) {
-          msgEl.textContent = text;
-          msgEl.className = 'msg text-xs text-center ' + (isError ? 'error' : 'success');
-          msgEl.classList.remove('hidden');
-          setTimeout(() => msgEl.classList.add('hidden'), 4000);
-        }
-
-        try {
-          const res = await fetch('/auth/alpaca-credentials', {
-            method: 'GET',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-          });
-          const data = await res.json();
-          if (data.success && data.has_credentials) {
-            badgeEl.textContent = 'SKONFIGUROWANO';
-            badgeEl.className = 'muted text-xs text-[#00ff7f]';
-            keyInput.value = data.api_key_id || '';
-            if (data.secret_set) {
-              secretInput.placeholder = '•••••••• (ustawiony)';
-            }
-          } else {
-            badgeEl.textContent = 'BRAK KLUCZY';
-            badgeEl.className = 'muted text-xs text-[#ff4d4d]';
-          }
-        } catch (err) {
-          badgeEl.textContent = 'BŁĄD';
-          badgeEl.className = 'muted text-xs text-[#ff4d4d]';
-        }
-
-        saveBtn.addEventListener('click', async () => {
-          const keyId = keyInput.value.trim();
-          const secret = secretInput.value.trim();
-          if (!keyId || !secret) {
-            showMsg('Wpisz oba klucze: API Key ID i Secret Key', true);
-            return;
-          }
-          saveBtn.disabled = true;
-          showMsg('');
-          try {
-            const res = await fetch('/auth/alpaca-credentials', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              body: JSON.stringify({ api_key_id: keyId, secret_key: secret }),
-            });
-            const data = await res.json();
-            if (res.ok && data.success) {
-              badgeEl.textContent = 'SKONFIGUROWANO';
-              badgeEl.className = 'muted text-xs text-[#00ff7f]';
-              secretInput.placeholder = '•••••••• (ustawiony)';
-              showMsg('Klucze Alpaca zapisane pomyślnie', false);
-            } else {
-              showMsg(data.error || 'Błąd zapisywania kluczy', true);
-            }
-          } catch (err) {
-            showMsg('Błąd połączenia z serwerem', true);
-          } finally {
-            saveBtn.disabled = false;
-          }
-        });
-      })();
     })();
 
   })();

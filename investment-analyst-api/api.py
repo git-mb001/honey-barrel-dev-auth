@@ -260,10 +260,17 @@ async def jwt_required_for_api(request, call_next):
         if not any(path.startswith(p) for p in public_prefixes):
             auth = request.headers.get("authorization")
             if not auth or not auth.startswith("Bearer "):
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Authentication required"},
-                )
+                # Fall back to the access_token cookie (set at login, path="/",
+                # samesite=lax). Keeps embedded UI pages authenticated after a
+                # single login without requiring them to re-send the Bearer header.
+                cookie_token = request.cookies.get("access_token")
+                if cookie_token:
+                    auth = f"Bearer {cookie_token}"
+                else:
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "Authentication required"},
+                    )
             token = auth.split(" ", 1)[1]
             payload = decode_access_token(token)
             if payload is None:

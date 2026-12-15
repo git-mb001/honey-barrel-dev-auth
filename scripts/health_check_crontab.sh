@@ -37,7 +37,18 @@ ROTATE="${ROTATE:-60}"
 # Resolve paths from the script location so the loop also works from cron/systemd.
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$HERE/$(basename "${BASH_SOURCE[0]}")"
-WORKSPACE_DIR="${WORKSPACE_DIR:-$(cd "$HERE/.." && pwd)}"
+ENV_WORKSPACE_DIR="${WORKSPACE_DIR:-}"
+COMPUTED_WORKSPACE_DIR="$(cd "$HERE/.." && pwd)"
+# WORKSPACE_DIR may be injected by the environment (shell, systemd, cron, docker).
+# This script's workspace is defined by where the script itself lives, so the
+# location-derived path is authoritative. An env-provided WORKSPACE_DIR is honored
+# only when it matches the computed path; a stale variable still referencing the
+# old repository location is ignored so reports never point at a wrong dir.
+if [[ -n "$ENV_WORKSPACE_DIR" && "$ENV_WORKSPACE_DIR" == "$COMPUTED_WORKSPACE_DIR" ]]; then
+    WORKSPACE_DIR="$ENV_WORKSPACE_DIR"
+else
+    WORKSPACE_DIR="$COMPUTED_WORKSPACE_DIR"
+fi
 STATE_DIR="${STATE_DIR:-$WORKSPACE_DIR/reports/.cron_state}"
 REPORT_FILE="${REPORT_FILE:-$STATE_DIR/health_check_crontab.log}"
 

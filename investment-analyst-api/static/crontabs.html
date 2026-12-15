@@ -204,6 +204,25 @@
   <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.2/src-min-noconflict/ace.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/ace-builds@1.36.2/src-min-noconflict/ext-searchbox.js"></script>
   <script>
+    // --- Single sign-on: attach the JWT (stored in localStorage at login) to
+    // every /api/* request so embedded UI pages stay authenticated after one login.
+    (function installAuthFetchInterceptor() {
+      const _origFetch = window.fetch;
+      window.fetch = async (input, init = {}) => {
+        const url = String(input);
+        const origin = location.origin;
+        const isApi = url.startsWith("/api/") || url.startsWith(origin + "/api/");
+        const token = localStorage.getItem("hb_token");
+        if (isApi && token) {
+          init.headers = Object.assign({}, init.headers || {}, {
+            Authorization: "Bearer " + token,
+          });
+          init.credentials = "same-origin";
+        }
+        return _origFetch(input, init);
+      };
+    })();
+
     const usersRoot = document.getElementById('users');
     const sourceSelect = document.getElementById('source-select');
     const currentMeta = document.getElementById('current-meta');

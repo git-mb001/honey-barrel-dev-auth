@@ -77,4 +77,21 @@ RUN /opt/hermes/.venv/bin/python -m pip install --no-cache-dir \
     --retries 10 \
     -r requirements.txt
 
+
+
+# Fix the venv ``python`` symlink: ``uv`` links it to /usr/local/bin/python3,
+# but that target is absent in the final image (broken symlink chain), which
+# makes ``hermes`` (and therefore the dashboard on port 9119) fail with
+# "Bundled interpreter missing; reinstall Hermes." Point it at the bundled
+# Python 3.14 runtime that matches the venv (version_info 3.14.7).
+RUN if [ -x /opt/hermes/tools/python-3.14.7+20260901-linux-x64/bin/python3.14 ]; then \
+        ln -sfn /opt/hermes/tools/python-3.14.7+20260901-linux-x64/bin/python3.14 \
+            /opt/hermes/.venv/bin/python; \
+    fi
+
+# The bundled ``hermes dashboard`` CLI does not accept --external-supervisor;
+# drop it so the s6-supervised dashboard service starts cleanly and the
+# healthcheck (curl http://127.0.0.1:9119/health) can pass.
+RUN sed -i 's/ --external-supervisor//' /etc/s6-overlay/s6-rc.d/dashboard/run
+
 ENTRYPOINT ["/usr/local/bin/hermes-entrypoint.sh"]

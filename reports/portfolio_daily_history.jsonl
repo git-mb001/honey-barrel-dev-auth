@@ -1,3 +1,4 @@
 {"date": "2026-12-04", "buy_notional": 0.0, "sell_notional": 0.0, "trades": 0.0, "orders_today": 0.0, "strategy": "strategies/HTMR-Mini_Strategy.md", "strategy_source": "configured", "source": "guardrails", "updated_at": 1796419813}
 {"date": "2026-12-05", "buy_notional": 0.0, "sell_notional": 0.0, "trades": 0.0, "orders_today": 0.0, "strategy": "strategies/HTMR-Mini_Strategy.md", "strategy_source": "configured", "source": "guardrails", "updated_at": 1796515182}
 {"date": "2026-12-06", "buy_notional": 0.0, "sell_notional": 0.0, "trades": 0.0, "orders_today": 0.0, "strategy": "strategies/HTMR-Mini_Strategy.md", "strategy_source": "configured", "source": "guardrails", "updated_at": 1796581815}
+{"date": "2026-12-15", "buy_notional": 102.20939000000001, "sell_notional": 77.28534, "trades": 4.0, "orders_today": 4.0, "strategy": "strategies/HTMR-Mini_Strategy.md", "strategy_source": "configured", "source": "activity_fallback", "updated_at": 1797367454}

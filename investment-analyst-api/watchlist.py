@@ -6,6 +6,7 @@ data and for callers that instantiate ``WatchListManager()`` without a
 and preferences.
 """
 import json
+import os
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -321,8 +322,20 @@ class WatchListManager:
     # Alpaca API credentials (per user)
     # ------------------------------------------------------------------ #
     def get_alpaca_credentials(self, user_id: int) -> dict:
-        """Zwraca klucze Alpaca dla użytkownika (sekret maskowany)."""
+        """Zwraca klucze Alpaca dla użytkownika.
+
+        Domyślnie pościłowania pobierane są z pliku .env
+        (ALPACA_API_KEY_ID / ALPACA_API_SECRET_KEY). Jeśli użytkownik
+        nadpisze je we własnościach (DB), wartości z DB mają
+        pierwsześstwo. Sekret zwracany jest w pełnej formie tylko dla
+        wartości domyślnych z .env; dla kluczy zapisanych w DB zwracany
+        jest tylko sygnał secret_set (sekret pozostaje maskowany).
+        """
         try:
+            env_key_id = (os.getenv("ALPACA_API_KEY_ID") or "").strip()
+            env_secret = (os.getenv("ALPACA_API_SECRET_KEY") or "").strip()
+
+            row = None
             with sqlite3.connect(self.db_path) as conn:
                 conn.row_factory = sqlite3.Row
                 cur = conn.execute(
@@ -331,17 +344,30 @@ class WatchListManager:
                     (user_id,),
                 )
                 row = cur.fetchone()
-                if row is None:
-                    return {"success": False, "error": "No preferences for user"}
-                key_id = row["alpaca_api_key_id"]
-                secret = row["alpaca_api_secret_key"]
-                return {
-                    "success": True,
-                    "has_credentials": bool(key_id and secret),
-                    "api_key_id": key_id or "",
-                    # Sekret nie jest zwracany w pełnej formie — tylko czy jest ustawiony
-                    "secret_set": bool(secret),
-                }
+
+            if row is not None:
+                db_key_id = (row["alpaca_api_key_id"] or "").strip()
+                db_secret = (row["alpaca_api_secret_key"] or "").strip()
+                if db_key_id:
+                    return {
+                        "success": True,
+                        "has_credentials": bool(db_key_id and db_secret),
+                        "api_key_id": db_key_id,
+                        # Sekret zapisany w DB pozostaje maskowany
+                        "secret_key": "",
+                        "secret_set": bool(db_secret),
+                        "source": "db",
+                    }
+
+            # Fallback do .env (domyślne ustawienia) gdy brak poścień w DB
+            return {
+                "success": True,
+                "has_credentials": bool(env_key_id and env_secret),
+                "api_key_id": env_key_id,
+                "secret_key": env_secret,
+                "secret_set": bool(env_secret),
+                "source": "env",
+            }
         except Exception as e:
             return {"success": False, "error": str(e)}
 
