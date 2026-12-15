@@ -11,7 +11,7 @@
 
 set -u
 
-WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev"
+WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev-auth"
 cd "$WORKSPACE_DIR" || { echo "ERROR: cannot cd to $WORKSPACE_DIR"; exit 1; }
 
 CORE_NAMES=(
@@ -113,7 +113,7 @@ repair_hint() {
   echo ""
   echo "Permanent fix (requires root):"
   echo "  sudo systemctl restart docker"
-  echo "  cd /home/me/honey-barrel/honey-barrel-dev"
+  echo "  cd /home/me/honey-barrel/honey-barrel-dev-auth"
   echo "  docker compose down --remove-orphans"
   echo "  docker compose up -d"
 }

@@ -117,12 +117,24 @@ class WatchListManager:
                     telegram_alerts INTEGER DEFAULT 0,
                     auto_refresh_seconds INTEGER DEFAULT 300,
                     language TEXT DEFAULT 'pl',
+                    alpaca_api_key_id TEXT,
+                    alpaca_api_secret_key TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 )
                 """
             )
+
+            # --- Migracja istniejących baz: dodaj kolumny Alpaca jeśli brakuje
+            for col in ("alpaca_api_key_id", "alpaca_api_secret_key"):
+                try:
+                    conn.execute(
+                        f"ALTER TABLE user_preferences ADD COLUMN {col} TEXT"
+                    )
+                except sqlite3.OperationalError:
+                    # Kolumna już istnieje — pomiń
+                    pass
 
             # --- Migrate legacy data into user 1 if no users exist ------
             self._migrate_legacy_data(conn)
@@ -299,6 +311,57 @@ class WatchListManager:
                     f"UPDATE user_preferences SET {', '.join(fields)}, "
                     f"updated_at = CURRENT_TIMESTAMP WHERE user_id = ?",
                     values,
+                )
+                conn.commit()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # ------------------------------------------------------------------ #
+    # Alpaca API credentials (per user)
+    # ------------------------------------------------------------------ #
+    def get_alpaca_credentials(self, user_id: int) -> dict:
+        """Zwraca klucze Alpaca dla użytkownika (sekret maskowany)."""
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                conn.row_factory = sqlite3.Row
+                cur = conn.execute(
+                    "SELECT alpaca_api_key_id, alpaca_api_secret_key "
+                    "FROM user_preferences WHERE user_id = ?",
+                    (user_id,),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return {"success": False, "error": "No preferences for user"}
+                key_id = row["alpaca_api_key_id"]
+                secret = row["alpaca_api_secret_key"]
+                return {
+                    "success": True,
+                    "has_credentials": bool(key_id and secret),
+                    "api_key_id": key_id or "",
+                    # Sekret nie jest zwracany w pełnej formie — tylko czy jest ustawiony
+                    "secret_set": bool(secret),
+                }
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def set_alpaca_credentials(
+        self, user_id: int, api_key_id: str, secret_key: str
+    ) -> dict:
+        """Zapisuje klucze Alpaca dla użytkownika."""
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                conn.execute(
+                    """
+                    INSERT INTO user_preferences
+                        (user_id, alpaca_api_key_id, alpaca_api_secret_key, updated_at)
+                    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        alpaca_api_key_id = excluded.alpaca_api_key_id,
+                        alpaca_api_secret_key = excluded.alpaca_api_secret_key,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (user_id, api_key_id, secret_key),
                 )
                 conn.commit()
             return {"success": True}

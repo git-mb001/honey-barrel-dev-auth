@@ -117,7 +117,7 @@ def decode_access_token(token: str) -> Optional[dict]:
 
 
 async def get_current_user(
-    request: Request = Depends(Request),
+    request: Request,
 
     credentials: Optional[HTTPAuthorizationCredentials] = Security(security),
 ) -> Optional[dict]:
@@ -133,6 +133,8 @@ async def get_current_user(
                 user = mgr.get_user_by_id(user_id)
                 if user and user.get("is_active"):
                     return user
+            except Exception:
+                pass
     if credentials is None:
         return None
     payload = decode_access_token(credentials.credentials)
@@ -197,6 +199,11 @@ class PreferenceUpdate(BaseModel):
     telegram_alerts: Optional[int] = None
     auto_refresh_seconds: Optional[int] = None
     language: Optional[str] = None
+
+
+class AlpacaCredentials(BaseModel):
+    api_key_id: str
+    secret_key: str
 
 
 class WatchlistItemRequest(BaseModel):
@@ -400,7 +407,7 @@ def auth_register_page():
       if (res.ok) {
         msg.className = 'msg success';
         msg.textContent = 'Konto utworzone! Przekierowywanie do logowania...';
-        setTimeout(() => { window.location.href = '/ui/; }, 1500);
+        setTimeout(() => { window.location.href = '/ui/'; }, 1500);
       } else {
         msg.className = 'msg error';
         msg.textContent = data.detail || 'Błąd rejestracji';
@@ -427,7 +434,13 @@ def auth_login(payload: UserLogin):
     if not _verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = make_access_token(user["id"], user["username"], user["role"])
-    response = RedirectResponse(url="/ui/", status_code=302)
+    response = JSONResponse(content={
+        "access_token": token,
+        "token_type": "bearer",
+        "user_id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+    })
     response.set_cookie(key="access_token", value=token, httponly=False, path="/", samesite="lax")
     return response
 
@@ -646,6 +659,29 @@ def auth_update_preferences(
     mgr = WatchListManager(user_id=current_user["id"])
     prefs = {k: v for k, v in payload.model_dump().items() if v is not None}
     return mgr.update_preferences(current_user["id"], prefs)
+
+
+# ---------------------------------------------------------------------------
+# Alpaca API credentials endpoints (per-user, require auth)
+# ---------------------------------------------------------------------------
+@app.get("/auth/alpaca-credentials", tags=["auth", "alpaca"])
+def auth_get_alpaca_credentials(current_user: dict = Depends(require_user)):
+    """Zwraca status poświadczeń Alpaca dla zalogowanego użytkownika."""
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.get_alpaca_credentials(current_user["id"])
+
+
+@app.post("/auth/alpaca-credentials", tags=["auth", "alpaca"])
+def auth_set_alpaca_credentials(
+    payload: AlpacaCredentials, current_user: dict = Depends(require_user)
+):
+    """Zapisuje klucze API Alpaca dla zalogowanego użytkownika."""
+    mgr = WatchListManager(user_id=current_user["id"])
+    return mgr.set_alpaca_credentials(
+        current_user["id"], payload.api_key_id, payload.secret_key
+    )
+
+
 attach_mcp(
     app,
     data_fetcher=data_fetcher,

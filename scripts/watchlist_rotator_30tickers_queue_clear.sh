@@ -50,7 +50,7 @@
 set -euo pipefail
 
 # ---------------------------- configuration ---------------------------------
-WORKSPACE="${WORKSPACE:-/home/me/honey-barrel/honey-barrel-dev}"
+WORKSPACE="${WORKSPACE:-/home/me/honey-barrel/honey-barrel-dev-auth}"
 STATE_DIR="${STATE_DIR:-$WORKSPACE/reports/.cron_state/watchlist_rotator_30tickers}"
 
 QUEUE_FILE="$STATE_DIR/queue.tsv"

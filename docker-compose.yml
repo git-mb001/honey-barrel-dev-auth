@@ -118,7 +118,7 @@ services:
     volumes:
       # Relative to this compose file (= workspace root) so the stack is
       # independent of the host checkout location.
-      - /home/me/honey-barrel/honey-barrel-dev:/workspace
+      - /home/me/honey-barrel/honey-barrel-dev-auth:/workspace
 
     environment:
       MCP_WORKSPACE: /workspace
@@ -264,6 +264,10 @@ services:
     container_name: "investment-analyst-api"
     restart: unless-stopped
 
+    # Wczytaj zmienne ze zbiorczego pliku .env (ALPACA_*, UI_VERSION itd.)
+    env_file:
+      - .env
+
     environment:
       <<: *common-env
       API_HOST: "0.0.0.0"
@@ -311,9 +315,9 @@ services:
     volumes:
       - ./investment-analyst-data/cache:/data/cache
       - ./investment-analyst-data/models:/data/models
-      - /home/me/honey-barrel/honey-barrel-dev/.env:/.env
+      - /home/me/honey-barrel/honey-barrel-dev-auth/.env:/.env
       - /var/run/docker.sock:/var/run/docker.sock
-      - /home/me/honey-barrel/honey-barrel-dev:/workspace
+      - /home/me/honey-barrel/honey-barrel-dev-auth:/workspace
       # Host cron spool (rw): enables `crontab -e`-equivalent editing of the
       # system crontab from the CRONTABS page. api.py normalizes ownership
       # after every write so the host daemon keeps accepting the file.
@@ -468,7 +472,7 @@ services:
       - hermes_data:/opt/data
       - hermes_opt:/opt/hermes
       - ./hermes/skills:/opt/data/skills
-      - /home/me/honey-barrel/honey-barrel-dev:/workspace
+      - /home/me/honey-barrel/honey-barrel-dev-auth:/workspace
       - /var/run/docker.sock:/var/run/docker.sock
 
     environment:

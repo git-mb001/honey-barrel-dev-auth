@@ -15,7 +15,7 @@
 
 set -u
 
-WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev"
+WORKSPACE_DIR="/home/me/honey-barrel/honey-barrel-dev-auth"
 CHECK_INTERVAL=3
 RESTART_SLEEP=3
 
