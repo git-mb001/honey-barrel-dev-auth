@@ -718,6 +718,17 @@ _CORE_STACK_CONTAINERS = [
     "workspace",
     "market-data",
 ]
+
+# ---------------------------------------------------------------------------
+# Logout endpoint
+# ---------------------------------------------------------------------------
+@app.get("/auth/logout", tags=["auth"], include_in_schema=False)
+def auth_logout(current_user: dict = Depends(require_user)) -> RedirectResponse:
+    """Log out the current user and redirect to login page."""
+    response = RedirectResponse(url="/auth/login")
+    response.set_cookie(key="access_token", value="", httponly=False, path="/", samesite="lax", expires=0)
+    return response
+
 _MONITORING_STACK_CONTAINERS = [
     "prometheus",
     "grafana",
