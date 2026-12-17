@@ -2042,6 +2042,15 @@ async def ui_reports() -> HTMLResponse:
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )[:50]
+
+    # Add all reports root files (excluding large data files)
+    excluded = ("alpaca_orders_history.jsonl", "portfolio_daily_history.jsonl")
+    all_root_files = sorted(
+        [p for p in _REPORTS_DIR.iterdir() if p.is_file() and p.name not in excluded],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+
     run_logs = sorted(
         (_REPORTS_DIR / ".cron_state").glob("run_*.log") if (_REPORTS_DIR / ".cron_state").exists() else [],
         key=lambda p: p.stat().st_mtime,

@@ -914,34 +914,15 @@
           <a class="menu-link" href="/reports/crontabs" data-embed-src="/reports/crontabs" data-embed-title="CRONTABS" data-testid="quick-link-crontabs">CRONTABS</a>
           <a class="menu-link" href="/ui/crontabs-status.html" data-embed-src="/ui/crontabs-status.html" data-embed-title="SYSTEM STATUS" data-testid="quick-link-crontabs-status">SYSTEM STATUS</a>
           <a class="menu-link" href="/ui/prompt-engineering.html" data-embed-src="/ui/prompt-engineering.html" data-embed-title="PROMPT ENGINEERING / RUNNER SETUP" data-testid="quick-link-prompt-eng">PROMPT Engineering / RUNNER setup</a>
+          <a class="menu-link" href="/auth/logout" data-embed-src="/auth/logout" data-embed-title="LOGOUT" data-testid="menu-link-logout" style="color: var(--red); border-color: var(--red); margin-top: 8px; display: block;">LOGOUT</a>
         </div>
       </div>
-    </aside>
 
-    <aside class="col-span-12 xl:col-span-2 panel flex flex-col menu-panel" style="border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px;">
-      <div class="menu-section">
-        <div class="menu-section-title">ACTIONS</div>
-        <div class="menu-link-list">
-          <a class="menu-link" href="/auth/logout" data-embed-src="/auth/logout" data-embed-title="LOGOUT" data-testid="menu-link-logout" style="color: var(--red); border-color: var(--red);">LOGOUT</a>
-        </div>
-      </div>
     </aside>
 
     <!-- ---------- EMBEDDED WORKSPACE FRAME ---------- -->
     <section class="hidden col-span-12 xl:col-span-10 panel flex flex-col workspace-frame-panel" id="ui-workspace-panel" data-testid="ui-workspace-panel">
       <iframe class="workspace-frame" id="ui-workspace-iframe" title="UI Workspace Frame" data-testid="ui-workspace-iframe" src="about:blank"></iframe>
-    </section>
-
-    <!-- ---------- LEFT: WATCHLIST ---------- -->
-    <section class="col-span-12 xl:col-span-3 panel flex flex-col relative scanline" data-testid="watchlist-panel">
-      <div class="panel-h flex justify-between items-center">
-        <span class="accent">[01]</span>
-        <span class="muted uppercase tracking-widest">Watchlist</span>
-        <span class="muted text-xs" id="watchlist-count" data-testid="watchlist-count">0 SYM</span>
-      </div>
-
-      <div id="training-banner" class="hidden px-3 py-1 text-xs border-b items-center gap-2"
-           style="border-color: var(--border); background: var(--bg-3); color: var(--amber);"
            data-testid="training-banner">
         <span class="blink">●</span>
         <span>RETRAINING</span>
